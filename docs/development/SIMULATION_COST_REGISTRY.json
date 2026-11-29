@@ -342,6 +342,12 @@
       "sha256": "ecc82579acc611982672b9a1c7f2cad1a6344dbdd7ac0be79cc42db4eac5febf",
       "cardId": "uni-object-powers",
       "review": "UNI review: validate stable ID and typed receipt, separate bounded optional legacy-compatible section, retain existing synchronous History commit."
+    },
+    {
+      "path": "src/inkbox/world/wanlingInfluence.js",
+      "sha256": "6165dcc1c2096000b4eb83b5892d444a1773c196f716cd1adc189e7412555817",
+      "cardId": "v02-wanling-hostility",
+      "review": "Reviewed equivalent early exit and redundant query removal in the measured hostility path."
     }
   ],
   "cards": [
@@ -696,6 +702,19 @@
       "dataLifetime": "Only current committed front retained by store; retained old DTOs remain immutable; transient counters default off; no v11 fields.",
       "failureAndExit": "Build failure retains old front and faults; no arbitrary power rollback claimed; authoritative legacy reads/saves stop pending explicit recovery/replacement. Unconverted readers are documented.",
       "testEvidence": "test:wx-e2ra2 plus original wx-e2ra, G7, G1/S1 and full Fast/Heavy. Real natural 100/400y full World/ALL runtime/RNG proof; Edge acceptance and source hash manifests reported separately."
+    },
+    {
+      "id": "v02-wanling-hostility",
+      "consumerAndFactSource": "Existing Life decisions use the same form and live calming facts.",
+      "settlementObjects": "One considered creature and opponent.",
+      "timePrecision": "Existing native encounter decision.",
+      "worstCaseCost": "Peaceful forms exit before querying calm. Other forms need at most one existing calming query.",
+      "queryMethod": "Same form conditions and one previously evaluated result.",
+      "rngContract": "Matched 400-year scenarios retained full RNG and World equality.",
+      "cacheInvalidation": "No new cache.",
+      "dataLifetime": "No new persistence.",
+      "failureAndExit": "Legacy fallback preserved.",
+      "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair."
     }
   ]
 }
