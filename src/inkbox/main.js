@@ -114,10 +114,10 @@ import {
   VIEW_MAX_AREA_FRAC, VIEW_CLICK_PX, viewPlaneForTool, planeLabel, ghostsInRegion,
 } from './ui/realmView.js';
 import { getRealmViewState } from './ui/realmViewState.js';
-import { inspectPlaneSubjectPanel } from './ui/inspectPanel.js';
+import { inspectPlaneSubjectPanel, refreshLiveInspection } from './ui/inspectPanel.js';
 // 视界的**穿透检视**（D8-F）：点开窗里的东西看它是什么。**只读**——本模块只产出
 // 字符串行，不暴露任何改状态的接口（「D8 仍然是观察」是结构性的，见其头注释）。
-import { pickRealmSubject, realmInspectRows, resolvePlaneSubject } from './ui/realmInspector.js';
+import { pickRealmSubject, realmInspectRows } from './ui/realmInspector.js';
 import { settlementRuinMarkerId, visibleSettlementRuins } from './world/settlementIdentity.js';
 import { createObserveEchoPanel } from './ui/observeEchoPanel.js';
 import { createJournalPanel } from './ui/journalPanel.js';
@@ -1094,6 +1094,7 @@ class Sandbox {
         const command = this.commandBridge.create(this.pointer.actionKind === 'drag' ? 'terrain-stroke' : 'power', {
           toolId: this.tool.id, radius: this.brushRadius, point: click?.point || { x: this.hoverTile.x, y: this.hoverTile.y },
           points: this.pointer.strokePoints || [],
+          ...(this.tool.id === 'heaven-law' ? { heavenLaw: this.v02?.commandOptions() ?? null } : {}),
         });
         const expectedGeneration = this.pointer.commandWorldGeneration;
         this.lastCommandReceipt = this.commandBridge.dispatch({ ...command, worldGeneration: expectedGeneration },
@@ -1679,6 +1680,7 @@ class Sandbox {
       (x-accessRadius < bounds.x0 || x+accessRadius > bounds.x1 || y-accessRadius < bounds.y0 || y+accessRadius > bounds.y1))) {
       this.notify('此处尚未开放 · 请拓展地图或将笔刷移入开放区域', 2400); return;
     }
+    if (tool.id === 'heaven-law') return this.v02?.placeAt(x, y);
 
     const eventIdBefore = this.life.events.nextEventId;
     const objectPower = tool.objectReceipt === true;
@@ -2559,6 +2561,7 @@ class Sandbox {
     const rendered3d = this.render3d?.render(now);
     endBreakdown(threeSpan, { rendered: !!rendered3d });
     this.transitPanel?.frame(now);
+    this.v02?.frame(now);
     if (rendered3d) return;
     canvasSpan = beginBreakdown('render.canvas');
     const ctx = this.ctx;
@@ -2729,21 +2732,8 @@ class Sandbox {
     this.journal?.refresh(false);
     this.wanlingCodex?.refresh(false);
     this.wanlingSelection?.refresh();
-    const inspection = this.liveInspection, inspectPanel = $('inkInspect');
-    if (inspection) {
-      if (inspection.world !== (inspection.planeId === 'mortal' ? world : world[inspection.planeId])) {
-        this.liveInspection = null;
-        inspectPanel?.classList.remove('on', 'settlement-card');
-      } else if (inspectPanel?.classList.contains('on')) {
-        let ref = inspection.ref;
-        if (ref.settlementId != null && !resolvePlaneSubject(world, 'mortal', ref)) {
-          ref = world.villages.some(v => v.id === ref.settlementId)
-            ? { kind: 'settlement', settlementId: ref.settlementId }
-            : { kind: 'site', siteId: settlementRuinMarkerId(ref.settlementId) };
-        }
-        this.inspectPlaneSubject(inspection.planeId, ref);
-      }
-    }
+    refreshLiveInspection(this, $('inkInspect'));
+    this.v02?.update();
     syncMapProgress(this);
     this.g1.refresh();
     this.combatObservation?.refresh();

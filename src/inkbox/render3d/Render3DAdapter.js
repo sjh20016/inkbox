@@ -493,6 +493,7 @@ export class Render3DAdapter {
     if (!admitted && this.sandbox.commandBridge) return this.dispatchCommittedEdit('power', {
       toolId: this.mode, radius: this.radius, point: hit?.world ? { x: Math.round(hit.world.x), y: Math.round(hit.world.y) } : null,
       targetEntityId: hit?.entityId ?? null, targetLeylineId: hit?.leylineId ?? null, plane: hit?.plane ?? null,
+      ...(this.mode === 'heaven-law' ? { heavenLaw: this.sandbox.v02?.commandOptions() ?? null } : {}),
     }, () => this.commitPower(hit, true));
     const tool = TOOL_BY_ID[this.mode], world = this.sandbox.world;
     if (!this.active || !tool || tool.mode !== 'click' || world !== this.renderer.world) return false;

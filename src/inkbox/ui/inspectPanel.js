@@ -3,6 +3,23 @@ import { planeSubjectInspectRows, resolvePlaneSubject } from './realmInspector.j
 import { appendObjectStoryReader, navigateStoryRef } from './storyNavigation.js';
 import { settlementRuinMarkerId } from '../world/settlementIdentity.js';
 
+export function refreshLiveInspection(sandbox, panel) {
+  const inspection = sandbox.liveInspection, world = sandbox.world;
+  if (!inspection) return;
+  if (inspection.world !== (inspection.planeId === 'mortal' ? world : world[inspection.planeId])) {
+    sandbox.liveInspection = null;
+    panel?.classList.remove('on', 'settlement-card');
+  } else if (panel?.classList.contains('on')) {
+    let ref = inspection.ref;
+    if (ref.settlementId != null && !resolvePlaneSubject(world, 'mortal', ref)) {
+      ref = world.villages.some(village => village.id === ref.settlementId)
+        ? { kind: 'settlement', settlementId: ref.settlementId }
+        : { kind: 'site', siteId: settlementRuinMarkerId(ref.settlementId) };
+    }
+    sandbox.inspectPlaneSubject(inspection.planeId, ref);
+  }
+}
+
 export function inspectPlaneSubjectPanel(sandbox, planeId, ref) {
   if (!['mortal', 'upper', 'nether'].includes(planeId)) return;
   ref ||= {};

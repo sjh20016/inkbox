@@ -22,6 +22,7 @@ import {
 import { speak } from './busanzi.js';
 import { clamp } from '../core/noise.js';
 import { settlementHistory } from './settlementResilience.js';
+import { heavenLawFactorAt } from './heavenLaws.js';
 import { isAdult, isLivingHuman, isPracticingHuman } from '../core/demographics.js';
 import { affiliateSectResident, sectSupplyStatus, stepSectEconomy, villageSocieties } from './sectEconomy.js';
 import {
@@ -275,7 +276,7 @@ function stepOneSect(world, sect, dtDays, rng, societies) {
   let income = 0;
   for (let k = 0; k < sect.leylines.length; k += 1) {
     const l = world.leylineById(sect.leylines[k]);
-    if (l) income += 1.6 * l.strength;
+    if (l) income += 1.6 * l.strength * heavenLawFactorAt(world,l.x,l.y);
   }
   sect.resources.spiritStone = clamp(sect.resources.spiritStone + income * dtDays * 0.02, 0, 9999);
   stepSectEconomy(world, sect, dtDays, societies);

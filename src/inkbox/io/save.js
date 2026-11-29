@@ -75,6 +75,7 @@ import {
 } from './codec.js';
 import { normalizeRuntimeState } from '../sim/runtimeState.js';
 import { serializeWanxiang, restoreWanxiang } from '../wanxiang/saveState.js';
+import { serializeHeavenLaws, restoreHeavenLaws } from '../sim/heavenLaws.js';
 
 // ── 版本 ─────────────────────────────────────────────────
 // v1 → v2：加 id 列与修仙层（境界/灵根/道途/关系网）。
@@ -359,6 +360,7 @@ function base64ToBytes(text) {
 export function serializeWorld(world, meta = {}, options = {}) {
   const wanxiang = world.plane === 'mortal' ? serializeWanxiang(world) : undefined;
   const exact = options.exactTerrain || options.runtime?.exact === true;
+  const heavenLaws = world.plane === 'mortal' ? serializeHeavenLaws(world) : null;
   const terrain = {
     height: encodeQuantized(world.height, 1),
     water: encodeQuantized(world.water, 1),
@@ -378,6 +380,7 @@ export function serializeWorld(world, meta = {}, options = {}) {
     v: SAVE_VERSION,
     ...(options.runtime ? { runtime: normalizeRuntimeState(options.runtime) } : {}),
     ...(wanxiang ? {wanxiang} : {}),
+    ...(heavenLaws != null ? { heavenLaws } : {}),
     // Independent optional v1 block; old v11 rows and realm payloads stay intact.
     ...(world.plane === 'mortal' && world.transit ? { transit: snapshotTransit(world) } : {}),
     app: APP.version,
@@ -857,6 +860,10 @@ export function deserializeWorld(data) {
   world.owner = decodeBytes(t.owner, size);
 
   restoreWorldState(world, data);
+  if (Object.hasOwn(data, 'heavenLaws')) {
+    if (data.heavenLaws == null) throw new Error('Invalid heaven laws block');
+    restoreHeavenLaws(world, data.heavenLaws);
+  }
 
   // ── 上界（v8）──────────────────────────────────────────
   // 有 `payload.upper` 就照它还原；**v7 及更早的老档没有这一块**，就地生成一个。

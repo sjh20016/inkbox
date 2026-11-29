@@ -86,6 +86,30 @@
   ],
   "protectedFiles": [
     {
+      "path": "src/inkbox/sim/heavenLaws.js",
+      "sha256": "1ed190e20a6a64f4d72ce722f2d65f6227380ace9183119aea9de5cf6ec08aba",
+      "cardId": "v02-heaven-laws",
+      "review": "Reviewed bounded law index, placement and validation. A factor read is one tile lookup."
+    },
+    {
+      "path": "src/inkbox/sim/sects.js",
+      "sha256": "fca8d6b715dc87dc9771578cd8022ef0902c84b2cf56cd83cfc32d879050bd26",
+      "cardId": "v02-heaven-laws",
+      "review": "Existing income reads one additional factor per owned leyline."
+    },
+    {
+      "path": "src/inkbox/sim/reincarnation.js",
+      "sha256": "1ba18e1618c74850dc0b948af57851f4d722e68f318d9fc8ebeb68c52e30d110",
+      "cardId": "v02-past-life-reunion",
+      "review": "Collect candidates in the existing loop. Reject a possessed body on either side before recording a reunion."
+    },
+    {
+      "path": "src/inkbox/world/wanlingInfluence.js",
+      "sha256": "6165dcc1c2096000b4eb83b5892d444a1773c196f716cd1adc189e7412555817",
+      "cardId": "v02-wanling-hostility",
+      "review": "Reviewed equivalent early exit and redundant query removal in the measured hostility path."
+    },
+    {
       "path": "src/inkbox/dev/frameBreakdown.js",
       "sha256": "77e83c41f00e535ee7dac8ec60a3f4fcfaa5f1813953851bdcfe7259d7efd62f",
       "cardId": "em2-wall-instrumentation",
@@ -111,7 +135,7 @@
     },
     {
       "path": "src/inkbox/sim/advance.js",
-      "sha256": "63b9fd72985a44898bb5eff077ef2137440a98dc6e7d5103b817187049f3be76",
+      "sha256": "12da226631d094031b10f80f79fd5f570a60f6f83e031a21720215a865b0756c",
       "cardId": "advance-world",
       "review": "E-M2 independent read-only review 2026-11-14: explicit begin/end instrumentation only; business call order, parameters, dt, RNG and E1C pass/finally unchanged. Deliberate per-file pin; raw natural and Edge acceptance tracked separately, not inferred from this source review."
     },
@@ -135,7 +159,7 @@
     },
     {
       "path": "src/inkbox/main.js",
-      "sha256": "74bfb1783b04f239f33fd680d91dc9cd75ef95c93dfafe40ae3153a20f4fc661",
+      "sha256": "2bfb990816a0068a747b896a9f324711f38f2fa4a4e05e2ebf03edb0286a5472",
       "cardId": "main-update",
       "review": "UNI review: one click candidate per gesture, bound to its world and discarded on movement/cancel. Object powers use true IDs and skip terrain fallback. Active inspector refresh is limited to the open subject on the existing HUD cadence. Scene setup runs at genesis only."
     },
@@ -171,7 +195,7 @@
     },
     {
       "path": "src/inkbox/sim/cultivation.js",
-      "sha256": "5c4334026a281118511220f948732b1c7728532614616f6ace684e2f0314b3a7",
+      "sha256": "0759b83fcb3a59e7ee20aa28055f3f6b7de90503820e6018165751977480d293",
       "cardId": "cultivation-consumer",
       "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change."
     },
@@ -279,7 +303,7 @@
     },
     {
       "path": "src/inkbox/render3d/Render3DAdapter.js",
-      "sha256": "da39d8a9e148fb7d86b866e3842db8060e55cfa837112ce90e358955332a5b10",
+      "sha256": "50cb2023ca2206b43906cb288f498d10107019e8691226adb0197d52bddeb857",
       "cardId": "e2ra2-committed-boundary",
       "review": "UNI review: a captured click queues one picked subject, requires a matching release within the drag threshold, and submits through the existing synchronous bridge. Cancellation drops the candidate."
     },
@@ -303,7 +327,7 @@
     },
     {
       "path": "src/inkbox/ui/railPanels.js",
-      "sha256": "44db1f5828d53b027fbdd66af2805c4140f886ae6f443b7a824e4ec84b27856a",
+      "sha256": "121496378e807bbe41a454301735353ae7092ae5524d5687188657a9a300a5c8",
       "cardId": "e2ra2-committed-boundary",
       "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
     },
@@ -342,21 +366,48 @@
       "sha256": "ecc82579acc611982672b9a1c7f2cad1a6344dbdd7ac0be79cc42db4eac5febf",
       "cardId": "uni-object-powers",
       "review": "UNI review: validate stable ID and typed receipt, separate bounded optional legacy-compatible section, retain existing synchronous History commit."
-    },
-    {
-      "path": "src/inkbox/world/wanlingInfluence.js",
-      "sha256": "6165dcc1c2096000b4eb83b5892d444a1773c196f716cd1adc189e7412555817",
-      "cardId": "v02-wanling-hostility",
-      "review": "Reviewed equivalent early exit and redundant query removal in the measured hostility path."
-    },
-    {
-      "path": "src/inkbox/sim/reincarnation.js",
-      "sha256": "1ba18e1618c74850dc0b948af57851f4d722e68f318d9fc8ebeb68c52e30d110",
-      "cardId": "v02-past-life-reunion",
-      "review": "Collect candidates in the existing loop. Reject a possessed body on either side before recording a reunion."
     }
   ],
   "cards": [
+    {
+      "id": "v02-heaven-laws",
+      "consumerAndFactSource": "Admitted placement and release write a mortal law. Existing cultivation and sect income read a local factor.",
+      "settlementObjects": "At most eight active laws, 24 archived laws and four samples per law.",
+      "timePrecision": "Existing world step before Life. Record cast, ten years, thirty years and end on eligible ticks.",
+      "worstCaseCost": "One byte per cell on rebuild and up to eight bounded radius-32 squares. Factor reads are O(1). Population and veins can be traversed at named observation transitions.",
+      "queryMethod": "Greatest local level per type, one indexed cell. Cultivation uses the person position and income the owned vein.",
+      "rngContract": "No new streams or draws. Inactive factor is 1.",
+      "cacheInvalidation": "Revision on cast, release and expiry. Cold after restore.",
+      "dataLifetime": "Versioned optional v11 block with bounded archived observations.",
+      "failureAndExit": "Reject invalid commands, locked regions, duplicates and capacity overflow. Reject bad saves.",
+      "testEvidence": "test:v02, live Canvas and Three, and matched 35-year control and intervention with official import."
+    },
+    {
+      "id": "v02-past-life-reunion",
+      "consumerAndFactSource": "Original reincarnation and relationship facts record an actual nearby meeting.",
+      "settlementObjects": "Mortal people with eligible retained bonds and their live counterparts.",
+      "timePrecision": "Existing synchronous reincarnation phase.",
+      "worstCaseCost": "Collect in the existing population pass. Build one O(P) ID index when needed, then visit bounded bonds.",
+      "queryMethod": "Original IDs and relation type, living and possession guards, actual two-tile separation.",
+      "rngContract": "No new draws.",
+      "cacheInvalidation": "Transient index expires at the end of the phase.",
+      "dataLifetime": "Existing past-life object retains visited bonds. History uses ordinary capped ledgers.",
+      "failureAndExit": "Absent, possessed, ascended or dead originals are excluded. Refused memories do not trigger.",
+      "testEvidence": "test:v02 covers distance, single record, restore, refusal and possession on both sides."
+    },
+    {
+      "id": "v02-wanling-hostility",
+      "consumerAndFactSource": "Existing Life decisions use the same form and live calming facts.",
+      "settlementObjects": "One considered creature and opponent.",
+      "timePrecision": "Existing native encounter decision.",
+      "worstCaseCost": "Peaceful forms exit before querying calm. Other forms need at most one existing calming query.",
+      "queryMethod": "Same form conditions and one previously evaluated result.",
+      "rngContract": "Matched 400-year scenarios retained full RNG and World equality.",
+      "cacheInvalidation": "No new cache.",
+      "dataLifetime": "No new persistence.",
+      "failureAndExit": "Legacy fallback preserved.",
+      "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair."
+    },
     {
       "id": "uni-player-opportunity",
       "consumerAndFactSource": "Player-created sites use the existing site stock, opportunity decision, route, movement and enterSite consumers. The outcome is recorded only after a real decision or arrival.",
@@ -708,32 +759,6 @@
       "dataLifetime": "Only current committed front retained by store; retained old DTOs remain immutable; transient counters default off; no v11 fields.",
       "failureAndExit": "Build failure retains old front and faults; no arbitrary power rollback claimed; authoritative legacy reads/saves stop pending explicit recovery/replacement. Unconverted readers are documented.",
       "testEvidence": "test:wx-e2ra2 plus original wx-e2ra, G7, G1/S1 and full Fast/Heavy. Real natural 100/400y full World/ALL runtime/RNG proof; Edge acceptance and source hash manifests reported separately."
-    },
-    {
-      "id": "v02-wanling-hostility",
-      "consumerAndFactSource": "Existing Life decisions use the same form and live calming facts.",
-      "settlementObjects": "One considered creature and opponent.",
-      "timePrecision": "Existing native encounter decision.",
-      "worstCaseCost": "Peaceful forms exit before querying calm. Other forms need at most one existing calming query.",
-      "queryMethod": "Same form conditions and one previously evaluated result.",
-      "rngContract": "Matched 400-year scenarios retained full RNG and World equality.",
-      "cacheInvalidation": "No new cache.",
-      "dataLifetime": "No new persistence.",
-      "failureAndExit": "Legacy fallback preserved.",
-      "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair."
-    },
-    {
-      "id": "v02-past-life-reunion",
-      "consumerAndFactSource": "Original reincarnation and relationship facts record an actual nearby meeting.",
-      "settlementObjects": "Mortal people with eligible retained bonds and their live counterparts.",
-      "timePrecision": "Existing synchronous reincarnation phase.",
-      "worstCaseCost": "Collect in the existing population pass. Build one O(P) ID index when needed, then visit bounded bonds.",
-      "queryMethod": "Original IDs and relation type, living and possession guards, actual two-tile separation.",
-      "rngContract": "No new draws.",
-      "cacheInvalidation": "Transient index expires at the end of the phase.",
-      "dataLifetime": "Existing past-life object retains visited bonds. History uses ordinary capped ledgers.",
-      "failureAndExit": "Absent, possessed, ascended or dead originals are excluded. Refused memories do not trigger.",
-      "testEvidence": "test:v02 covers distance, single record, restore, refusal and possession on both sides."
     }
   ]
 }

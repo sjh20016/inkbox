@@ -132,6 +132,14 @@ export const TOOL_GROUPS = Object.freeze([
   { key: 'view', label: '观察', color: '#31505f' },
 ]);
 
+export function powerCategory(tool) {
+  if (tool.group === 'view') return '观察';
+  if (tool.id === 'heaven-law') return '天宪';
+  if (['leyline', 'secret', 'cave', 'rain', 'fertile', 'crisis', 'road'].includes(tool.id)) return '天势';
+  if (tool.group === 'dao' || tool.id === 'cultivator') return '天机';
+  return '神威';
+}
+
 export const TOOLS = Object.freeze([
   // ── 山形 ──────────────────────────────────────────────
   T('raise', '抬山', '⛰', 'terrain', '隆起地脉，反复涂抹可堆出高峰', {
@@ -270,6 +278,9 @@ export const TOOLS = Object.freeze([
       return c.leylineChange.message;
     },
   }),
+  T('heaven-law', '有期天宪', '令', 'dao', '选择法则、半径、强度与期限，再于凡界单击施行', {
+    mode: 'click', pointOnly: true, apply: () => 0,
+  }),
   T('secret', '播秘境', '✦', 'dao', '落一处秘境，修士会自己寻来', {
     mode: 'click', pointOnly: true, objectReceipt: true,
     apply: (c) => D.placeSecret(c.world, c.x, c.y, c.rng, c.siteTheme || 'random'),
@@ -381,6 +392,7 @@ export const TOOL_CURSOR = Object.freeze({
   erase: '#9c4a5c',
   root: '#7a5a9a',
   leyline: '#4a8a8a',
+  'heaven-law': '#a57b3f',
   secret: '#8a6ab0',
   cave: '#6a5a7a',
   tribulation: '#8a4a7a',

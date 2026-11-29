@@ -1,7 +1,8 @@
 import { OPUS_SYMBOLS } from './secretScrollSymbols.js';
 import { blockingInputLayer } from '../inputLayers.js';
 import { enterRender3D } from '../../render3d/entry.js';
-import { TOOL_BY_ID } from '../tools.js';
+import { powerCategory, TOOL_BY_ID } from '../tools.js';
+import { createHeavenControls } from '../v02/heavenControls.js';
 
 // Opus 玄门秘卷 presentation. Existing controls, handlers and G1 cards remain
 // the owners of game actions; this module arranges and decorates their DOM.
@@ -94,7 +95,9 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
       if (b.dataset.r1Decorated) continue;
       const nodes = [...b.childNodes], name = b.querySelector('.ink-tool-name')?.textContent || b.textContent;
       decorations.push(() => { b.replaceChildren(...nodes); delete b.dataset.r1Decorated; }); b.dataset.r1Decorated = 'true';
-      b.setAttribute('aria-label', b.title || name); b.replaceChildren();
+      const tool = TOOL_BY_ID[b.dataset.tool];
+      b.setAttribute('aria-label', tool ? `${powerCategory(tool)} · ${b.title || name}` : b.title || name);
+      b.replaceChildren();
       const symbols = el('span', 'r1-tool-symbols'); symbols.innerHTML = crown + ring;
       b.append(symbols, el('span', 'r1-tool-glyph', name.slice(0, 1)), el('span', 'ink-tool-name', name));
       const sigil = el('span', 'r1-tool-foot'); sigil.innerHTML = foot(i); b.append(sigil);
@@ -173,7 +176,8 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
       const b = button('', 'ink-tool', () => { select.value = option.value; select.dispatchEvent(new win.Event('change', { bubbles: true })); sync(); });
       b.dataset.nativeMode = option.value;
       b.dataset.nativeGroup = TOOL_BY_ID[option.value]?.group || (option.value.startsWith('view') ? 'view' : 'terrain');
-      b.title = TOOL_BY_ID[option.value]?.hint || option.textContent;
+      const tool = TOOL_BY_ID[option.value];
+      b.title = tool ? `${powerCategory(tool)} · ${tool.hint}` : option.textContent;
       const symbols = el('span', 'r1-tool-symbols'); symbols.innerHTML = crown + ring;
       const sigil = el('span', 'r1-tool-foot'); sigil.innerHTML = foot(i);
       b.append(symbols, el('span', 'r1-tool-glyph', option.textContent[0]), el('span', 'ink-tool-name', option.textContent), sigil); strips.append(b);
@@ -218,6 +222,9 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
     if (reveal && win.matchMedia('(max-width:1080px)').matches && $('inkExperienceOpen').getAttribute('aria-expanded') !== 'true') $('inkExperienceOpen').click();
   }
   selectVolume('yi', false);
+  const lawJournal = $('inkJournal'), mainStage = doc.querySelector('.stage');
+  const heaven = lawJournal && mainStage ? createHeavenControls(sandbox, { app, stage: mainStage, shelf: volumes.get('yi'), journal: lawJournal, doc }) : null;
+  sandbox.v02 = heaven;
   listen(tabs, 'keydown', event => {
     const order = [...tabs.children], index = order.indexOf(doc.activeElement); if (index < 0) return;
     const next = event.key === 'ArrowDown' ? (index + 1) % order.length : event.key === 'ArrowUp' ? (index + order.length - 1) % order.length : event.key === 'Home' ? 0 : event.key === 'End' ? order.length - 1 : -1;
@@ -282,8 +289,10 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
       if (quick?.parentNode === sheet) quick.after(daoOptions);
       else sheet.append(daoOptions);
     }
+    heaven?.sync(sheet);
     sandbox.wanlingSelection?.refresh();
     const mode = three ? sandbox.render3d.mode : sandbox.toolId;
+    body.dataset.r1Tool = mode;
     for (const b of realmButtons) b.setAttribute('aria-pressed', String(b.dataset.realmPlane === body.dataset.r1Realm));
     for (const b of threeRack.children) b.classList.toggle('on', b.dataset.r1Group === activeGroup && body.dataset.r1Arts === 'open');
     for (const b of nativePanel?.querySelectorAll('[data-native-mode]') || []) { b.hidden = b.dataset.nativeGroup !== activeGroup; b.classList.toggle('on', b.dataset.nativeMode === mode); }
@@ -300,10 +309,12 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
 
   const dispose = () => {
     if (disposed) return; disposed = true; observers.forEach(o => o.disconnect()); listeners.forEach(remove => remove());
+    heaven?.dispose();
+    if (sandbox.v02 === heaven) sandbox.v02 = null;
     for (const { node, parent, next } of moves.reverse()) if (parent) parent.insertBefore(node, next?.parentNode === parent ? next : null);
     decorations.reverse().forEach(restore => restore()); generated.reverse().forEach(n => n.remove());
     body.classList.remove('r1-scroll-ui', 'r1-shelf-folded');
-    for (const key of ['r1Arts', 'r1Mode', 'r1Realm']) delete body.dataset[key]; mounted.delete(doc);
+    for (const key of ['r1Arts', 'r1Mode', 'r1Realm', 'r1Tool']) delete body.dataset[key]; mounted.delete(doc);
   };
   mounted.set(doc, dispose); return dispose;
 }
