@@ -23,10 +23,11 @@ function artifactStory(world,ref) {
   if(plane!==ref.plane)return {cards:[],stats:{rejected:1,reason:'原物已跨界，原位面引用不能证明当前沿革；请从当前原物检视重新读取'}};
   const rows=ordered((a.history||[]).slice(-10).map((h,sourceOrder)=>({h,sourceOrder})).filter(({h})=>Array.isArray(h)&&Number.isFinite(h[0])&&h[0]>=0&&h[0]<=(world.day??0)&&typeof h[1]==='string')
     .map(({h,sourceOrder})=>{
-      const location=h[3], hasLossSite=h[1]==='lost'&&PLANES.includes(location?.plane)
+      const location=h[3], hasSite=PLANES.includes(location?.plane)
         && Number.isSafeInteger(location.x)&&Number.isSafeInteger(location.y);
-      const where=hasLossSite ? `于${{mortal:'凡界',upper:'上界',nether:'幽冥'}[location.plane]} (${location.x}, ${location.y})` : '';
-      return {...fact('artifact-history',`artifact:${a.id}:${JSON.stringify(h)}`,h[0],h[1],`据履历所记：${labels[h[1]]||h[1]}${where}${h[2]?` · ${h[2]}（履历姓名）`:''}`),sourceOrder};
+      const where=hasSite ? `于${{mortal:'凡界',upper:'上界',nether:'幽冥'}[location.plane]} (${location.x}, ${location.y})` : '';
+      const actor=Number.isSafeInteger(h[4])&&h[4]>0 ? ` · 当时人物 #${h[4]}` : '';
+      return {...fact('artifact-history',`artifact:${a.id}:${JSON.stringify(h)}`,h[0],h[1],`据履历所记：${labels[h[1]]||h[1]}${where}${h[2]?` · ${h[2]}（当时姓名）`:''}${actor}`),sourceOrder};
     }));
   if(!rows.length)return {cards:[],stats:{rejected:1,reason:'原物没有留存履历'}};
   const coherent=owner ? a.ownerId===owner.id && owner.hp>0 : a.ownerId===0;

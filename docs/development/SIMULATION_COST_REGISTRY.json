@@ -189,7 +189,7 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyWorld.js",
-      "sha256": "cd2afca55264fefc1793d0388f2432cf413e49e2e5c460a95fd58f127b605fd4",
+      "sha256": "a1d44ebb8f18886cbb0290d522ebda9f0dda49ab48242a12509c2c1bc1e022c6",
       "cardId": "story-world",
       "review": "UNI review: only bounded retained artifact rows consume exact saved loss location. Existing explicit story query and legacy history limits apply."
     },
@@ -327,7 +327,7 @@
     },
     {
       "path": "src/inkbox/sim/artifacts.js",
-      "sha256": "b9ce9b1641663ee1684a32fab370ae8f751a7688ab31dd82cffe3e1ae4c061ef",
+      "sha256": "05c310110830bb8614b4d9cbf4dcfb4be4673a132c7be68e2d653042d52d8daf",
       "cardId": "uni-artifact-loss",
       "review": "UNI review: a real transition out of ownership adds one bounded history row. It reuses canonical drop and avoids a new search or ownership path."
     },
@@ -348,6 +348,12 @@
       "sha256": "6165dcc1c2096000b4eb83b5892d444a1773c196f716cd1adc189e7412555817",
       "cardId": "v02-wanling-hostility",
       "review": "Reviewed equivalent early exit and redundant query removal in the measured hostility path."
+    },
+    {
+      "path": "src/inkbox/sim/reincarnation.js",
+      "sha256": "1ba18e1618c74850dc0b948af57851f4d722e68f318d9fc8ebeb68c52e30d110",
+      "cardId": "v02-past-life-reunion",
+      "review": "Collect candidates in the existing loop. Reject a possessed body on either side before recording a reunion."
     }
   ],
   "cards": [
@@ -715,6 +721,19 @@
       "dataLifetime": "No new persistence.",
       "failureAndExit": "Legacy fallback preserved.",
       "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair."
+    },
+    {
+      "id": "v02-past-life-reunion",
+      "consumerAndFactSource": "Original reincarnation and relationship facts record an actual nearby meeting.",
+      "settlementObjects": "Mortal people with eligible retained bonds and their live counterparts.",
+      "timePrecision": "Existing synchronous reincarnation phase.",
+      "worstCaseCost": "Collect in the existing population pass. Build one O(P) ID index when needed, then visit bounded bonds.",
+      "queryMethod": "Original IDs and relation type, living and possession guards, actual two-tile separation.",
+      "rngContract": "No new draws.",
+      "cacheInvalidation": "Transient index expires at the end of the phase.",
+      "dataLifetime": "Existing past-life object retains visited bonds. History uses ordinary capped ledgers.",
+      "failureAndExit": "Absent, possessed, ascended or dead originals are excluded. Refused memories do not trigger.",
+      "testEvidence": "test:v02 covers distance, single record, restore, refusal and possession on both sides."
     }
   ]
 }
