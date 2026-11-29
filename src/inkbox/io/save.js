@@ -9,18 +9,18 @@
 // 玩家一存一读，几百年的修行全没了。
 //
 // ── 关于「存读档等价」──────────────────────────────────────
-// 地形层是有损的：7 个标量层各量化成 16 位，单格误差约 7.6e-6。
-// 于是读档后继续演化，轨迹会和「一直不存档」的那条线缓慢分叉——
-// 不是漏存了字段，而是那 7.6e-6 在混沌系统里被放大了。
+// 旧档和不带精确运行期的结构测试仍用 16 位量化地形，单格误差约 7.6e-6。
+// 正式 G8 精确检查点另存 Float32 位值与量化基准的差量，读档时先恢复地形，
+// 再恢复世界状态。标准字段保留量化表示，以供旧 v11 读取。
 //
 // 曾试过把地形层改成原样存 Float32，是逐位无损的，但体积会翻倍：
 // 长卷 384×240 的存档将从 ~2 MB 涨到 ~4.1 MB，逼近 localStorage 的
 // 5 MB 上限，玩家一存大世界就可能失败。所以这里选择保留量化。
 //
-// 判定标准因此分两层：
+// 对旧档的判定标准因此分两层：
 //   · 硬要求：读档瞬间结构完整——除地形层与 tick 内的一次性标记
 //     （_justAwakened）外，逐字段一致；
-//   · 可接受：继续演化后的轨迹分叉，量级与量化误差相符。
+//   · 已知边界：旧档继续演化可能分叉，不能把人口终点差单独归因于量化。
 // 见 scripts/inkbox-save-equiv.mjs。
 
 import { APP, NEVER_DECAY_DAY, WORLD_PRESETS } from '../core/config.js';
@@ -75,6 +75,7 @@ import {
 } from './codec.js';
 import { normalizeRuntimeState } from '../sim/runtimeState.js';
 import { serializeWanxiang, restoreWanxiang } from '../wanxiang/saveState.js';
+import { serializeHeavenLaws, restoreHeavenLaws } from '../sim/heavenLaws.js';
 
 // ── 版本 ─────────────────────────────────────────────────
 // v1 → v2：加 id 列与修仙层（境界/灵根/道途/关系网）。
@@ -238,7 +239,6 @@ function num(value, fallback) {
 
 function encodeQuantized(source, max = 1) {
   const out = new Uint16Array(source.length);
-  const scale = 65535 / max;
   for (let i = 0; i < source.length; i += 1) {
     const v = source[i] / max;
     out[i] = v <= 0 ? 0 : v >= 1 ? 65535 : Math.round(v * 65535);
@@ -254,6 +254,74 @@ function decodeQuantized(text, length, max = 1) {
   const scale = max / 65535;
   for (let i = 0; i < length; i += 1) out[i] = (view[i] || 0) * scale;
   return out;
+}
+
+const MORTAL_EXACT_LAYERS = ['height', 'water', 'temp', 'moist', 'veg', 'fire', 'riverBase'];
+const CHILD_EXACT_LAYERS = ['height', 'water', 'veg'];
+const exactLayerMax = key => key === 'riverBase' ? 0.05 : 1;
+
+// Reference bits come from the old reader. Zigzag puts nearby values in the
+// low bytes, and transposed byte planes let the existing gzip codec share runs.
+function exactTerrain(world, terrain, keys) {
+  const layers = {};
+  for (const key of keys) {
+    const original = world[key], size = original.length;
+    const bits = new Uint32Array(original.buffer, original.byteOffset, size);
+    const residual = new Uint32Array(decodeQuantized(terrain[key], size, exactLayerMax(key)).buffer);
+    let used = 0;
+    for (let i = 0; i < size; i++) {
+      const delta = (bits[i] - residual[i]) | 0;
+      residual[i] = (delta << 1) ^ (delta >> 31);
+      used |= residual[i];
+    }
+    if (!used) continue;
+    const count = 4 - Math.floor(Math.clz32(used) / 8);
+    const bytes = new Uint8Array(size * count);
+    for (let plane = 0; plane < count; plane++) {
+      for (let i = 0; i < size; i++) bytes[plane * size + i] = residual[i] >>> (plane * 8);
+    }
+    layers[key] = bytesToBase64(bytes);
+  }
+  return Object.keys(layers).length ? { v: 2, layers } : undefined;
+}
+
+function restoreExactLayer(base, bytes, version) {
+  const size = base.length, count = bytes.length / size;
+  if (!Number.isInteger(count) || count < 1 || count > 4 || (version === 1 && count !== 4))
+    throw new Error('Invalid exact terrain length');
+  if (version === 1) {
+    const values = new Float32Array(size);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let i = 0; i < size; i++) values[i] = view.getFloat32(i * 4, true);
+    return values;
+  }
+  const values = base.slice();
+  const bits = new Uint32Array(values.buffer);
+  for (let i = 0; i < size; i++) {
+    let zigzag = 0;
+    for (let plane = 0; plane < count; plane++) zigzag |= bytes[plane * size + i] << (plane * 8);
+    bits[i] += (zigzag >>> 1) ^ -(zigzag & 1);
+  }
+  return values;
+}
+
+function restoreExactTerrain(world, terrain, keys) {
+  const block = terrain.exact;
+  if (block === undefined) return;
+  if (!block || ![1, 2].includes(block.v) || !block.layers || typeof block.layers !== 'object'
+    || Array.isArray(block.layers) || Object.keys(block.layers).length === 0
+    || Object.keys(block).some(k => !['v', 'layers'].includes(k)))
+    throw new Error('Invalid exact terrain block');
+  for (const key of Object.keys(block.layers)) {
+    if (!keys.includes(key) || typeof block.layers[key] !== 'string') throw new Error('Invalid exact terrain layer');
+    const bytes = base64ToBytes(block.layers[key]);
+    const values = restoreExactLayer(world[key], bytes, block.v);
+    for (let i = 0; i < values.length; i++) {
+      if (!Number.isFinite(values[i])) throw new Error('Invalid exact terrain value');
+    }
+    if (encodeQuantized(values, exactLayerMax(key)) !== terrain[key]) throw new Error('Exact terrain conflicts with quantized layer');
+    world[key] = values;
+  }
 }
 
 function encodeBytes(source) {
@@ -291,10 +359,28 @@ function base64ToBytes(text) {
  */
 export function serializeWorld(world, meta = {}, options = {}) {
   const wanxiang = world.plane === 'mortal' ? serializeWanxiang(world) : undefined;
+  const exact = options.exactTerrain || options.runtime?.exact === true;
+  const heavenLaws = world.plane === 'mortal' ? serializeHeavenLaws(world) : null;
+  const terrain = {
+    height: encodeQuantized(world.height, 1),
+    water: encodeQuantized(world.water, 1),
+    temp: encodeQuantized(world.temp, 1),
+    moist: encodeQuantized(world.moist, 1),
+    veg: encodeQuantized(world.veg, 1),
+    fire: encodeQuantized(world.fire, 1),
+    riverBase: encodeQuantized(world.riverBase, 0.05),
+    type: encodeBytes(world.type),
+    over: encodeBytes(world.over),
+    struct: encodeBytes(world.struct),
+    owner: encodeBytes(world.owner),
+  };
+  const terrainExact = exact ? exactTerrain(world, terrain, options.exactKeys || MORTAL_EXACT_LAYERS) : undefined;
+  if (terrainExact) terrain.exact = terrainExact;
   return {
     v: SAVE_VERSION,
     ...(options.runtime ? { runtime: normalizeRuntimeState(options.runtime) } : {}),
     ...(wanxiang ? {wanxiang} : {}),
+    ...(heavenLaws != null ? { heavenLaws } : {}),
     // Independent optional v1 block; old v11 rows and realm payloads stay intact.
     ...(world.plane === 'mortal' && world.transit ? { transit: snapshotTransit(world) } : {}),
     app: APP.version,
@@ -307,19 +393,7 @@ export function serializeWorld(world, meta = {}, options = {}) {
     nextVillageId: world.nextVillageId,
     nextFactionId: world.nextFactionId,
     ...(world.plane === 'mortal' && world.wanling ? { wanling: snapshotWanling(world) } : {}),
-    terrain: {
-      height: encodeQuantized(world.height, 1),
-      water: encodeQuantized(world.water, 1),
-      temp: encodeQuantized(world.temp, 1),
-      moist: encodeQuantized(world.moist, 1),
-      veg: encodeQuantized(world.veg, 1),
-      fire: encodeQuantized(world.fire, 1),
-      riverBase: encodeQuantized(world.riverBase, 0.05),
-      type: encodeBytes(world.type),
-      over: encodeBytes(world.over),
-      struct: encodeBytes(world.struct),
-      owner: encodeBytes(world.owner),
-    },
+    terrain,
     entities: world.entities.map((e) => [
       // ⚠️ id 必须存。宗门记着 leaderId、关系网以 id 为键，
       // 少了这一列，读档后「谁是掌门」「谁跟谁有仇」就全断线了。
@@ -366,7 +440,8 @@ export function serializeWorld(world, meta = {}, options = {}) {
       e.forbidden || null,
       e._lastOmen ? (e._lastOmen.key || null) : null,
       // 关系网：只存 [对方 id, 类型, 分值]，读档时按 id 重新连
-      e.relations ? Array.from(e.relations.entries()).map(([id, r]) => [id, r.type, r.score]) : [],
+      e.relations ? Array.from(e.relations.entries()).map(([id, r]) => r.bloodFeud
+        ? [id, r.type, r.score, { ...r.bloodFeud }] : [id, r.type, r.score]) : [],
       // ── 转世（v3 新增）──────────────────────────────────
       // 这三列一个都不能少：
       //   · `soulId` 是「这一世由哪个神魂转来」，测试靠它断言同一个神魂不会转世两次；
@@ -745,12 +820,12 @@ export function serializeWorld(world, meta = {}, options = {}) {
     // 为真、`JSON.stringify` 却把它整个丢掉，于是「写了」与「没写」落盘后长得一模一样，
     // 而 save-equiv 的「payload 顶层有没有没接进比对的键」那条会当场红。
     // （同 `X: undefined` 那类坑，见 scripts/inkbox-save-equiv.mjs:266 那段注释。）
-    ...(world.upper ? { upper: serializeUpperWorld(world.upper) } : {}),
+    ...(world.upper ? { upper: serializeUpperWorld(world.upper, exact) } : {}),
     // ── 幽冥界（v10）──────────────────────────────────────────
     // 与上界**逐字同形**的「存在才写」（理由见上面 `upper` 那一段：
     // `nether: undefined` 会 `hasOwnProperty` 为真、`JSON.stringify` 却把它丢掉，
     // 于是「写了」与「没写」落盘后长得一模一样，而 save-equiv 的顶层键判据会红）。
-    ...(world.nether ? { nether: serializeNetherWorld(world.nether) } : {}),
+    ...(world.nether ? { nether: serializeNetherWorld(world.nether, exact) } : {}),
     ...(world.generation ? { generation: { ...world.generation } } : {}),
     ...(world.mapProgress ? { mapProgress: { ...world.mapProgress } } : {}),
     ...(world.observeEcho ? { observeEcho: readObserveEcho(world) } : {}),
@@ -778,12 +853,17 @@ export function deserializeWorld(data) {
   world.veg = decodeQuantized(t.veg, size, 1);
   world.fire = decodeQuantized(t.fire, size, 1);
   if (t.riverBase) world.riverBase = decodeQuantized(t.riverBase, size, 0.05);
+  restoreExactTerrain(world, t, MORTAL_EXACT_LAYERS);
   world.type = decodeBytes(t.type, size);
   world.over = decodeBytes(t.over, size);
   world.struct = decodeBytes(t.struct, size);
   world.owner = decodeBytes(t.owner, size);
 
   restoreWorldState(world, data);
+  if (Object.hasOwn(data, 'heavenLaws')) {
+    if (data.heavenLaws == null) throw new Error('Invalid heaven laws block');
+    restoreHeavenLaws(world, data.heavenLaws);
+  }
 
   // ── 上界（v8）──────────────────────────────────────────
   // 有 `payload.upper` 就照它还原；**v7 及更早的老档没有这一块**，就地生成一个。
@@ -898,13 +978,14 @@ const UPPER_ONLY_KEYS = ['popLog', 'arrivedLog', 'mortalLog'];
  *   · `owner`     —— 凡间那一层本身就是死数据（规格 §1.3 的顺带发现：
  *                   全项目只有 save.js 自己在读写它），上界更不该抄。
  */
-function serializeUpperWorld(upper) {
-  const payload = serializeWorld(upper);
+function serializeUpperWorld(upper, exact = false) {
+  const payload = serializeWorld(upper, {}, { exactTerrain: exact, exactKeys: CHILD_EXACT_LAYERS });
 
   const t = payload.terrain;
   payload.terrain = {
     height: t.height, water: t.water, veg: t.veg,
     type: t.type, over: t.over, struct: t.struct,
+    ...(t.exact ? { exact: t.exact } : {}),
   };
 
   // 位面名。`World` 构造器把 `plane` 默认成 `'mortal'`，而上界要写自己的。
@@ -1008,6 +1089,7 @@ function deserializeUpperWorld(data, mortalSeed) {
   upper.height = decodeQuantized(t.height, size, 1);
   upper.water = decodeQuantized(t.water, size, 1);
   upper.veg = decodeQuantized(t.veg, size, 1);
+  restoreExactTerrain(upper, t, CHILD_EXACT_LAYERS);
   upper.type = decodeBytes(t.type, size);
   upper.over = decodeBytes(t.over, size);
   upper.struct = decodeBytes(t.struct, size);
@@ -1068,13 +1150,14 @@ const NETHER_ONLY_KEYS = ['popLog'];
  *                    6 层之外），读档时重算即得；
  *   · `owner`     —— 凡间那一层本身就是死数据，幽冥更不该抄。
  */
-function serializeNetherWorld(nether) {
-  const payload = serializeWorld(nether);
+function serializeNetherWorld(nether, exact = false) {
+  const payload = serializeWorld(nether, {}, { exactTerrain: exact, exactKeys: CHILD_EXACT_LAYERS });
 
   const t = payload.terrain;
   payload.terrain = {
     height: t.height, water: t.water, veg: t.veg,
     type: t.type, over: t.over, struct: t.struct,
+    ...(t.exact ? { exact: t.exact } : {}),
   };
 
   // 位面名。与上界同：直接钉成 `'nether'`，**不写 `nether.plane || 'nether'`**——
@@ -1149,6 +1232,7 @@ function deserializeNetherWorld(data, mortalSeed) {
   nether.height = decodeQuantized(t.height, size, 1);
   nether.water = decodeQuantized(t.water, size, 1);
   nether.veg = decodeQuantized(t.veg, size, 1);
+  restoreExactTerrain(nether, t, CHILD_EXACT_LAYERS);
   nether.type = decodeBytes(t.type, size);
   nether.over = decodeBytes(t.over, size);
   nether.struct = decodeBytes(t.struct, size);
@@ -1383,8 +1467,15 @@ function restoreWorldState(world, data, recomputeQiLayer = recomputeQi) {
       const e = world.entities[i];
       const map = new Map();
       for (let k = 0; k < rel.length; k += 1) {
-        const [otherId, type, score] = rel[k];
-        map.set(otherId, { type, score, since: 0 });
+        const [otherId, type, score, feud] = rel[k];
+        const bond = { type, score, since: 0 };
+        if (type === 'enmity' && typeof feud?.self === 'string' && feud.self.length <= 96
+          && typeof feud.other === 'string' && feud.other.length <= 96
+          && Number.isSafeInteger(feud.victimId) && feud.victimId > 0
+          && Number.isSafeInteger(feud.lastYear) && feud.lastYear >= -1) {
+          bond.bloodFeud = { self: feud.self, other: feud.other, victimId: feud.victimId, lastYear: feud.lastYear };
+        }
+        map.set(otherId, bond);
       }
       e.relations = map;
     }

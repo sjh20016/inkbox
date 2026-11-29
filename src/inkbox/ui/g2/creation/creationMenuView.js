@@ -1,4 +1,4 @@
-import { WORLD_PRESETS, TERRAIN_PRESETS, makeCreationRequest, safeSlots } from "./creationMenuModel.js";
+import { WORLD_PRESETS, TERRAIN_PRESETS, PLAYABLE_SCENARIOS, makeCreationRequest, safeSlots } from "./creationMenuModel.js";
 // Host owns all creation, save parsing, random seed generation and success/failure states.
 function el(doc, tag, cls, text) {
   const node = doc.createElement(tag);
@@ -71,6 +71,12 @@ export function createCreationMenuView(root, { onAction } = {}) {
     option.value = item.id; terrain.append(option);
   });
   terrainField.append(terrain);
+  const scenarioField = el(doc, 'label', 'g2-creation__field');
+  scenarioField.append(el(doc, 'span', '', '初始世界'));
+  const scenario = el(doc, 'select', 'g2-creation__input');
+  scenario.dataset.creationScenario = '';
+  PLAYABLE_SCENARIOS.forEach(item => { const option = el(doc, 'option', '', `${item.label} · ${item.detail}`); option.value = item.id; scenario.append(option); });
+  scenarioField.append(scenario);
   const progressiveField = el(doc, "label", "g2-creation__toggle");
   const progressive = el(doc, "input"); progressive.type = "checkbox";
   progressiveField.append(progressive, el(doc, "span", "", "渐开天地"));
@@ -80,7 +86,7 @@ export function createCreationMenuView(root, { onAction } = {}) {
   const submit = el(doc, "button", "g2-creation__button g2-creation__button--primary", "落笔开天");
   submit.type = "submit";
   formActions.append(submit, button(doc, "返回", "home", "g2-creation__button g2-creation__button--quiet"));
-  form.append(createHeading, seedField, presetField, terrainField, progressiveField, explanation, formActions);
+  form.append(createHeading, seedField, presetField, terrainField, scenarioField, progressiveField, explanation, formActions);
   create.append(form);
   const saves = el(doc, "div", "g2-creation__page");
   const savesHeading = el(doc, "h2", "", "旧卷重读");
@@ -121,7 +127,7 @@ export function createCreationMenuView(root, { onAction } = {}) {
     if (disposed || requested || host.busy) return;
     try {
       const request = makeCreationRequest({
-        preset: preset.value, terrainPreset: terrain.value, seed: seed.value, progressive: progressive.checked,
+        preset: preset.value, terrainPreset: terrain.value, seed: seed.value, progressive: progressive.checked, scenario: scenario.value,
       });
       setText(seedError, ""); seed.removeAttribute("aria-invalid");
       requested = true; submit.disabled = true; emit(request);

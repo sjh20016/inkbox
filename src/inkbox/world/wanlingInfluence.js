@@ -7,7 +7,7 @@ const legacyCache=new WeakMap();
 function legacy(world) {
   if(!world||world.wanling?.enabled===false) return {beasts:[],byId:new Map()};
   const prior=legacyCache.get(world);
-  if(prior?.day===world.day&&prior.entities===world.entities&&prior.length===world.entities?.length
+  if(prior&&prior.day===world.day&&prior.entities===world.entities&&prior.length===world.entities?.length
     &&prior.nextEntityId===world.nextEntityId) return prior;
   const beasts=[],byId=new Map();
   for(const e of world.entities||[]) {
@@ -90,11 +90,11 @@ export function isWanlingHostile(world,beast,other) {
   if(world?.wanling?.enabled===false) return true;
   const form=beast?.form;
   if(!form) return true; // generic legacy beasts retain their old behavior
-  if(soundCalm(world,beast.x,beast.y)) return false;
   if(['dangkang','lushu','xuangui','chiru','jingwei','dijiang','wood','water','stone','deer','fei','jiuweihu'].includes(form)) return false;
+  if(soundCalm(world,beast.x,beast.y)) return false;
   if(form==='tiangou'||form==='kaiming') return other?.sp==='beast' && ['wolf','fei','qiongqi','zheng'].includes(other.form);
   if(form==='zheng') return other?.form==='wolf';
-  if(form==='wolf') return other?.form==='deer' && !soundCalm(world,beast.x,beast.y);
+  if(form==='wolf') return other?.form==='deer';
   if(form==='qiongqi') return (other?.karma||0)<=-20 && !wanlingGuardAt(world,other.x,other.y);
   return true;
 }

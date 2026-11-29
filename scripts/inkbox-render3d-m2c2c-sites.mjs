@@ -13,6 +13,7 @@ import { resolvePlaneSubject, planeSubjectInspectRows } from '../src/inkbox/ui/r
 import { deriveMarkers } from '../src/inkbox/render3d/markers/WorldMarkerLayer.js';
 import { readEnvironmentLibrary } from './inkbox-environment-glb-reader.mjs';
 import { EnvironmentBatch } from '../src/inkbox/render3d/environment/EnvironmentBatch.js';
+import { HISTORICAL_RUIN_ASSET } from '../src/inkbox/render3d/environment/EnvironmentAssetLibrary.js';
 import { deserializeWorld } from '../src/inkbox/io/save.js';
 import { makeTestHost } from './inkbox-c2c-test-utils.mjs';
 import { stepSites, SITE_LIFESPAN_YEARS } from '../src/inkbox/sim/sites.js';
@@ -129,8 +130,10 @@ try{
     report.assets=Object.fromEntries(assets.map(a=>[a.id,{lods:a.lods,triangles:a.lods.map((n,lod)=>library.modules.get(n).triangles*(a.compositeParts?.[lod]?.length||1))}]));
   });
   const full=fullFixture(),fullBefore=sha(full);host=hostFor(full,library);const fullMarkers=host.stages.get('mortal').markers,fullLayer=fullMarkers.siteGeography;
-  check('four true identities share seven fixed nodes; local Formation parts preserve identity and far shared draw',()=>{
-    assert.equal(fullLayer.batch.meshes.size,7);view(host,30);assert.equal(fullLayer.stats.instances,11);assert.equal(fullLayer.stats.renderedSiteCount,4);assert.equal(fullLayer.stats.drawCalls,4);assert.equal(fullLayer.stats.triangles,336);
+  const historicalAsset = library.assetInfo(HISTORICAL_RUIN_ASSET);
+  check('four site families retain seven fixed nodes and three historical nodes reserve archive-sized buffers',()=>{
+    assert.equal(fullLayer.batch.meshes.size - historicalAsset.lods.length,7);
+    assert.equal(fullLayer.batch.meshes.size,10);view(host,30);assert.equal(fullLayer.stats.instances,11);assert.equal(fullLayer.stats.renderedSiteCount,4);assert.equal(fullLayer.stats.drawCalls,4);assert.equal(fullLayer.stats.triangles,336);
     assert.equal(fullMarkers.stats.sites,4,'marker Site totals count identities, not eleven presentation parts');
     for(const s of full.sites){assert.equal(fullMarkers.siteMeshes[s.kind].count,0);assert.equal(resolvePlaneSubject(full,'mortal',{kind:'site',siteId:s.id}).subject,s);}
     const formation=full.sites.find(s=>s.kind==='formation'),asset=library.assetInfo('mortal.site.formation'),mesh=fullLayer.batch.meshes.get(asset.lods[0]);
@@ -141,10 +144,13 @@ try{
       assert.deepEqual(mixed.stats.lod,[2,3,0]);assert.equal(mixed.stats.instances,5);assert.equal(mixed.stats.overflow,0);assert.equal(mixed.stats.drawCalls,1);
       assert.equal(mixed.meshes.get(asset.lods[0]).userData.lod,null);assert.deepEqual(mixed.meshes.get(asset.lods[0]).userData.lods,[0,1]);
     }finally{mixed.dispose();}
-    for(const [node,m] of fullLayer.batch.meshes)if(node!==asset.lods[0])assert.equal(m.instanceMatrix.count,256);
+    for(const [node,m] of fullLayer.batch.meshes)if(node!==asset.lods[0]){
+      assert.equal(m.instanceMatrix.count,historicalAsset.lods.includes(node)?80:256);
+    }
     view(host,5);assert.equal(fullLayer.stats.instances,7);assert.equal(fullLayer.stats.drawCalls,3);assert.deepEqual(fullLayer.stats.lod,[0,4,0]);assert.deepEqual(fullLayer.stats.instanceLOD,[0,7,0]);
     view(host,1);assert.equal(fullLayer.stats.instances,4);assert.equal(fullLayer.stats.drawCalls,1);assert.equal(fullLayer.stats.triangles,24);assert.deepEqual(fullLayer.stats.lod,[0,0,4]);
-    assert.equal(sha(full),fullBefore);report.batches={fixedNodes:7,siteCapacity:256,formationPartCapacity:2048,totalAllocatedSlots:3584,detailDraws:4,reducedDraws:3,farDraws:1,farTriangles:24};
+    assert.equal(fullLayer.stats.physicalCapacity,3584+3*80);
+    assert.equal(sha(full),fullBefore);report.batches={fixedNodes:10,siteCapacity:256,formationPartCapacity:2048,historicalCapacity:3*80,totalAllocatedSlots:fullLayer.stats.physicalCapacity,detailDraws:4,reducedDraws:3,farDraws:1,farTriangles:24};
     const slope=new World(32,24,9);slope.type.fill(TERRAIN.GRASS);
     for(let y=0;y<slope.h;y++)for(let x=0;x<slope.w;x++)slope.height[y*slope.w+x]=.55+x*.006+y*.004;
     const current=slope.addSite({kind:'formation',x:16,y:12,name:'真实斜坡阵点'}),before=sha(slope),probeHost=hostFor(slope,library);
@@ -191,6 +197,20 @@ try{
       }finally{naturalHost.dispose();}
     }
   });
+  check('archived settlement alone uses the historical meshes and resolves to the original record',()=>{
+    const ruin={id:7,name:'故里',x:36,y:10,destroyedDay:180,reason:'居民断绝'};
+    full.settlementRuins.push(ruin);
+    view(host,30);fullMarkers.update(.3,full);
+    assert.deepEqual(historicalAsset.lods.map(n=>library.modules.get(n).triangles),[164,72,20]);
+    const mesh=historicalAsset.lods.map(name=>fullLayer.batch.meshes.get(name)).find(item=>item.count);
+    assert.equal(mesh?.count,1);
+    const [source]=mesh.userData.renderSites;
+    assert.deepEqual(source,{id:'settlement-ruin:7',x:36,y:10,kind:'ruin'});
+    assert.equal(resolvePlaneSubject(full,'mortal',{kind:'site',siteId:source.id}).subject,ruin);
+    assert(fullLayer.renderedIds.has(full.sites.find(site=>site.kind==='ruin').id));
+    full.settlementRuins.pop();fullMarkers.update(.3,full);
+    assert.equal(mesh.count,0);
+  });
   check('each family and unknown fallback preserve current id under Region and removal',()=>{
     full.addSite({kind:'unknown-kind',x:8,y:20,name:'未知真实地点'});fullMarkers.update(.3,full);assert.equal(fullMarkers.unknownSites.count,1);assert.equal(fullLayer.stats.fallback,1);
     assert.equal(deriveMarkers(full).sites['unknown-kind'],undefined);assert.equal(deriveMarkers(full).unknownSites.length,1);
@@ -215,7 +235,7 @@ try{
     for(let i=0;i<300;i++)full.addSite({kind:'secret',x:24,y:20,name:String(i)});
     const sourceSHA=sha(full);view(host,30);fullMarkers.update(.3,full);
     assert.equal(fullLayer.stats.instances,256);assert.equal(fullLayer.stats.overflow,44);assert.equal(fullLayer.stats.fallback,44);assert.equal(fullMarkers.siteMeshes.secret.count,44);
-    assert.deepEqual(fullLayer.stats.lod,[64,160,32]);assert.equal(sha(full),sourceSHA);assert.equal(fullLayer.batch.meshes.size,7);
+    assert.deepEqual(fullLayer.stats.lod,[64,160,32]);assert.equal(sha(full),sourceSHA);assert.equal(fullLayer.batch.meshes.size,10);
     full.sites=[];for(let i=0;i<300;i++)full.addSite({kind:'formation',x:24,y:20,name:String(i)});
     fullMarkers.update(.3,full);assert.equal(fullLayer.stats.instances,1184);assert.equal(fullLayer.stats.renderedSiteCount,256);assert.equal(fullLayer.stats.fallback,44);assert.equal(fullLayer.stats.overflow,44);
     fullLayer.setLODEnabled(false);fullMarkers.update(.3,full);assert.equal(fullLayer.stats.instances,2048);assert.equal(fullLayer.stats.renderedSiteCount,256);assert.equal(fullLayer.stats.fallback,44);

@@ -52,7 +52,7 @@ export function restoreWanxiang(world,block) {
   validateRoutes(world[name],next);
   const watermark=block.profiles.filter(r=>r.key.startsWith(name+':')).reduce((max,r)=>Math.max(max,r.profile.experienceLedger?.lastSequence||0),0);
   // V1 saves omitted per-plane clocks; resume above the largest persisted receipt.
-  if(saved?.factSequence==null)next.factSequence=Math.max(next.factSequence||0,watermark);
+  if(saved?.factSequence==null){if(watermark>0)next.factSequence=watermark;}
   else if(saved.factSequence<watermark)throw Error('invalid-plane-sequence');
   restoredPlanes[name]=next;
  }

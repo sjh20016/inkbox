@@ -29,7 +29,7 @@ export function createObserveEchoPanel(sandbox, doc = document) {
   const nodes = [], openDetails = new Set();
   function getWorld() { const current = readableWorld(sandbox.world); return current === sandbox.world ? current : null; }
   const visible = place => place && canAccess(world, place.x, place.y);
-  function dirty() { sandbox.qol?.markDirty('terrain'); sandbox.settlementInspectionSignature = null; }
+  function dirty() { sandbox.qol?.markDirty('terrain'); sandbox.liveInspectionSignature = null; }
   function locate(id) {
     const currentWorld = readableWorld(world);
     if (!currentWorld) return;

@@ -623,6 +623,7 @@ export function showPersonCardPanel(sb, model, onAction, { revision, onMingpu } 
   panel.dataset.characterKey = model.identity.key;
   state.view.render(model);
   sb.journal?.appendPersonActions(panel, model.identity);
+  sb.v02?.appendPersonLink(panel, model.identity);
   panel.classList.add('on');
 }
 export function showCharacterChoicesPanel(sb, candidates, choose) {

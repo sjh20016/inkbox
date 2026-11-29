@@ -5,6 +5,7 @@ import { readEffects } from '../wanxiang/effects.js';
 import { practiceCultivationMultiplier } from '../wanxiang/practice.js';
 import { emitCommittedFact, consumeGateAid } from '../wanxiang/experiences.js';
 import { daoSeedCultivation } from '../wanxiang/daoSeeds.js';
+import { heavenLawFactorAt } from './heavenLaws.js';
 // 水墨沙盒 · 修士的一生
 //
 // 一个生灵从凡人开始：在某块灵气够厚的地上觉醒灵根，踏入修行；
@@ -346,7 +347,7 @@ export function cultivationRate(world, entity) {
   // 血脉的「修行」轴。四档「元素亲和」也降级落到这里，见 core/lore.js
   const bloodFactor = 1 + bloodlineProfile(entity.bloodline, 'cultivation');
   return BASE_EXP_PER_DAY
-    * (0.35 + qi * 1.35)
+    * (0.35 + qi * 1.35) * heavenLawFactorAt(world,entity.x,entity.y)
     * (entity.wanxiang?.root ? ROOT_TIERS[entity.wanxiang.root.heavenly ? 5 : 5-entity.wanxiang.root.elements.length].multiplier : (1 + rootBonus + quality * 0.06))
     * daoBonus
     * mindFactor

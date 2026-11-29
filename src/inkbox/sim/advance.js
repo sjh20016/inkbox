@@ -2,6 +2,7 @@ import { updateWorldEpoch } from '../wanxiang/runtime.js';
 import { stepDaoSeeds } from '../wanxiang/daoSeeds.js';
 import { stepLegend } from '../wanxiang/legend.js';
 import { claimGroundArtifact } from './artifacts.js';
+import { stepHeavenLaws } from './heavenLaws.js';
 import { beginBreakdown, endBreakdown } from '../dev/frameBreakdown.js';
 // 水墨沙盒 · 世界推进的**唯一入口**（全部「游戏日驱动的时钟」）
 //
@@ -133,6 +134,7 @@ export function advanceWorld(world, days, deps = {}) {
   const previousDay = world.day;
   world.day += days;
   world.year = Math.floor(world.day / TIME.daysPerYear);
+  stepHeavenLaws(world);
   if (world.wanxiang?.enabled) { updateWorldEpoch(world); if(Math.floor(previousDay/30)!==Math.floor(world.day/30)) { stepDaoSeeds(world); stepLegend(world,claimGroundArtifact); } }
   const wanlingSpan = beginBreakdown('advance.wanling');
   if (world.plane === 'mortal') fired.wanling = !!stepWanling(world,days,{life:deps.life});

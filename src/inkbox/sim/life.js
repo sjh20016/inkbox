@@ -46,7 +46,7 @@ import {
 } from './cultivation.js';
 import { stepSects, foundSect } from './sects.js';
 import { affiliateSectResident } from './sectEconomy.js';
-import { stepRelations, onDeathRelations, RELATION_TYPES } from './relations.js';
+import { stepRelations, onDeathRelations, feudRecord, recordBloodFeudEncounter, RELATION_TYPES } from './relations.js';
 import { stepFamily, pickParents, registerBirth } from './family.js';
 import { stepWar } from './war.js';
 import { tryPossession, isControlled } from './possession.js';
@@ -1267,7 +1267,8 @@ export class Life {
       // 私人恩怨：宿敌与仇怨，靠近了就动手
       if (e.relations && e.relations.size) {
         const rel = e.relations.get(other.id);
-        if (rel && (rel.type === RELATION_TYPES.RIVAL || rel.type === RELATION_TYPES.ENMITY) && rel.score < -40) {
+        if (rel && (rel.type === RELATION_TYPES.RIVAL || rel.type === RELATION_TYPES.ENMITY) && rel.score < -40
+          && (!rel.bloodFeud || feudRecord(e, other))) {
           found = other;
           return true;
         }
@@ -1310,6 +1311,7 @@ export class Life {
     const hit = sparring ? Math.min(normalHit,Math.max(0,target.hp-1),target.maxHp*.08) : normalHit;
     const hpBefore = target.hp;
     target.hp -= hit;
+    if (!sparring && hit > 0) recordBloodFeudEncounter(this.world, e, target);
     noteBodyWound(this.world,e,target,hpBefore,sparring);
     if(!sparring && target.hp<=0) tryPhoenix(this.world,target,'combat');
     if(!sparring && target.hp>0 && hpBefore>=target.maxHp*.5 && target.hp<=target.maxHp*.2 && e.level>=target.level) emitCommittedFact(this.world,target,{id:`wound:${e.id}:${target.id}:${this.world.day}`,type:'combat-wound',sourceId:e.id,amount:hit,hostile:true});

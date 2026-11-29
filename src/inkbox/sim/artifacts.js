@@ -275,8 +275,11 @@ function takenNames(world) {
 
 // ── 内部小工具 ───────────────────────────────────────────
 
-function pushHistory(a, day, kind, who) {
-  a.history.push([day, kind, who || null]);
+function pushHistory(a, day, kind, who, location = null, actorId = 0) {
+  const entry = [day, kind, who || null];
+  if (location) entry.push(location);
+  if (actorId > 0) entry[4] = actorId;
+  (a.history ||= []).push(entry);
   if (a.history.length > HISTORY_CAP) a.history.splice(0, a.history.length - HISTORY_CAP);
 }
 
@@ -359,7 +362,8 @@ export function forgeArtifact(world, owner, rng, opts = {}) {
     ownerName: owner.name || null,
     heldSince: world.day,
     spirit: null,
-    history: [[world.day, 'forged', owner.name || null]],
+    history: [[world.day, 'forged', owner.name || null,
+      { plane: world.plane || 'mortal', x: Math.floor(owner.x), y: Math.floor(owner.y) }, owner.id]],
     lostDay: -1,
     x: owner.x,
     y: owner.y,
@@ -406,6 +410,11 @@ export function claimGroundArtifact(world, entity, artifactId, rng, kind = 'foun
 
 /** 把一件法宝放回地上（无主） */export function toGround(world, a, x, y) {
   const owner = a.ownerId && world.entities.find(entity => entity.id === a.ownerId);
+  if (a.ownerId > 0) {
+    const location = Number.isFinite(x) && Number.isFinite(y)
+      ? { plane: world.plane || 'mortal', x: Math.floor(x), y: Math.floor(y) } : null;
+    pushHistory(a, world.day, 'lost', owner?.name || a.ownerName, location, a.ownerId);
+  }
   // Replace the array so callers dropping a whole inventory can finish iterating it.
   if (owner?.artifacts?.includes(a)) owner.artifacts = owner.artifacts.filter(item => item !== a);
   a.ownerId = 0;
@@ -478,13 +487,15 @@ export function giveTo(world, entity, a, rng, kind = 'gained') {
     entity.artifacts.splice(worst, 1);
     toGround(world, dropped, entity.x, entity.y);
   }
+  const location = Number.isFinite(entity.x) && Number.isFinite(entity.y)
+    ? { plane: world.plane || 'mortal', x: Math.floor(entity.x), y: Math.floor(entity.y) } : null;
   // Canonical acquisition removes every ground reference before assigning ownership.
   for (let i=(world.artifacts?.length||0)-1;i>=0;i--) if(world.artifacts[i]===a || world.artifacts[i].id===a.id) world.artifacts.splice(i,1);
   a.ownerId = entity.id;
   a.ownerName = entity.name || null;
   a.heldSince = world.day;
   a.lostDay = -1;
-  pushHistory(a, world.day, kind, entity.name || null);
+  pushHistory(a, world.day, kind, entity.name || null, location, entity.id);
   entity.artifacts.push(a);
   // 幽冥法宝携带的功法：新主人当场习得（凡间法宝没有 `technique`，恒为 no-op）。
   // ⚠️ 放在**收下之后**：被拒（`return false`）时不该白送一门功法。

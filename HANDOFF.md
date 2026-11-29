@@ -1,5 +1,9 @@
 # HANDOFF · 坐天观井 Inkbox 交接单
 
+## 2026-11-29 · 天道归位 V0.2 候选
+
+从 V0.1 `5e56412` 沿 #77 的候选路径推进。新增天机近讯、凡界天眼、两条有期天宪、手札回访、遗物履历和实际重逢。v11 精确地形与 G8 运行期共同保存。准入、验证与回退见 [V0.2 交付](./docs/development/v02/V02_DELIVERY.md)。
+
 ## 2026-11-06 · WX-D 因缘成局候选
 
 独立堆叠于WX-C #61，分支`feature/wx-d-yinyuan-chengju`，保持[Draft #62](https://github.com/sjh20016/inkbox/pull/62)，未合并main。真实陆路供给、沉寂旧址、付费恩义/师承/同宗帮助、三卦目标选择和五页因果回执已接入。三个种子100+30年及一个400年凡间样本完成；31项软件WebGL浏览器验收通过，实际SHA、CI、统计与未测边界见[WX-D交付](./docs/development/WX_D_DELIVERY.md)。800年、自然三界数百年和硬件GPU性能未封板。

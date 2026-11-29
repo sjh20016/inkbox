@@ -135,12 +135,16 @@ globalThis.localStorage = { getItem: k => (store.has(k) ? store.get(k) : null), 
   ok(saved.status === 'ok', 'formal save carries runtime state');
   eq(saved.state, normalizeRuntimeState(live), 'formal save keeps exact cursors and clocks');
   const L = createSession(loaded); restoreRuntimeState(saved.state, L);
-  eq(capture(L), live, 'loaded session resumes from the saved cursors (independent of terrain quantization)');
-  const plainBytes = JSON.stringify(serializeWorld(A.world)).length, withBytes = JSON.stringify(serializeWorld(A.world, {}, { runtime: live })).length;
+  eq(capture(L), live, 'loaded session resumes from the saved cursors');
+  ok(planesEqual(A, L), 'formal exact save restores original terrain and qi in all three planes');
+  const exactPayload = serializeWorld(A.world, {}, { runtime: live });
+  const { runtime, ...exactWorld } = exactPayload;
+  ok(runtime.exact, 'size check uses the same exact terrain on both arms');
+  const plainBytes = JSON.stringify(exactWorld).length, withBytes = JSON.stringify(exactPayload).length;
   ok(withBytes - plainBytes < 2048, `save grows by ${withBytes - plainBytes} chars only`);
   console.log(`  runtime block: ${withBytes - plainBytes} chars raw JSON`);
   // 导入：明文导出 / 压缩槽位两种文本都走同一读侧
-  const exported = JSON.stringify(serializeWorld(A.world, {}, { runtime: live }));
+  const exported = JSON.stringify(exactPayload);
   const imported = await importFile({ text: async () => exported });
   eq(savedRuntimeOf(imported).state, normalizeRuntimeState(live), 'import keeps runtime');
   // 旧档：无运行状态 ⇒ absent，不猜游标

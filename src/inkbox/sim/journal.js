@@ -3,6 +3,7 @@ import { TIME } from '../core/config.js';
 import { realmFor, REALMS } from '../core/cultivation.js';
 import { characterKey, parseCharacterKey, resolveCharacter, planeWorld } from '../g1/characterIdentity.js';
 import { resolveObservedSettlement } from './observeEcho.js';
+import { siteExplorationSnapshot } from './sites.js';
 
 export const RECEIPT_LIMIT = 32;
 export const ACTIVE_VOW_LIMIT = 2;
@@ -18,6 +19,8 @@ const validId = value => Number.isSafeInteger(value) && value > 0 && value <= MA
 const validDay = value => Number.isFinite(value) && value >= 0 && value <= MAX;
 const fail = () => { throw new Error('手札数据损坏'); };
 const statuses = ['active', 'fulfilled', 'failed', 'lost', 'unresolved', 'abandoned'];
+const objectKinds = ['leyline', 'secret', 'cave'];
+const leylineModes = { create: '引脉', strengthen: '兴脉', weaken: '衰脉', restore: '复脉' };
 
 // Bound every persisted value, including unexpected extension fields. Reject rather
 // than silently trim imported records: a partial identity could misidentify a life.
@@ -36,10 +39,16 @@ function checkRef(ref, person = true) {
   if (person && (!parseCharacterKey(ref.key) || ref.key !== characterKey(ref.plane, ref.id))) fail();
   if (!person && ref.plane !== 'mortal') fail();
 }
-function checkReceipt(r) {
-  if (!r || !validId(r.id) || !['burn','root','crisis'].includes(r.kind) || r.toolId !== r.kind
+function checkReceipt(r, objectReceipt = false) {
+  if (!r || !validId(r.id) || !(objectReceipt ? objectKinds : ['burn','root','crisis']).includes(r.kind) || r.toolId !== r.kind
     || !validDay(r.day) || !Array.isArray(r.direct) || !r.direct.every(x => typeof x === 'string')
     || !Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.radius) || r.radius < 0) fail();
+  if (objectReceipt) {
+    if (!validId(r.objectId) || typeof r.name !== 'string') fail();
+    if (r.kind === 'leyline' && (!Object.hasOwn(leylineModes, r.mode) || !Number.isFinite(r.strength)
+      || (r.mode === 'create' ? r.beforeStrength !== null : !Number.isFinite(r.beforeStrength)))) fail();
+    return;
+  }
   if (r.kind === 'burn') {
     if (r.undo !== undefined && (!r.undo || r.undo.status !== 'undone' || !validDay(r.undo.day))) fail();
     if (!validId(r.changedCells) || !Array.isArray(r.samples) || r.samples.length > 16 || !r.bounds) fail();
@@ -75,6 +84,18 @@ export function normalizeJournal(data) {
     || !Array.isArray(data.vows.archive) || data.vows.active.length > 2 || data.vows.archive.length > 12) fail();
   const receiptIds = new Set(), vowIds = new Set();
   for (const r of data.receipts) { checkReceipt(r); if (receiptIds.has(r.id) || r.id >= data.nextReceiptId) fail(); receiptIds.add(r.id); }
+  // Optional so older v11 builds that only recognize the original receipt
+  // kinds can still load the journal and preserve this section.
+  if (data.objectReceipts !== undefined) {
+    const group = data.objectReceipts;
+    if (group?.v !== 1 || !Array.isArray(group.receipts) || !Number.isSafeInteger(group.discardedReceipts)
+      || group.discardedReceipts < 0) fail();
+    for (const r of group.receipts) {
+      checkReceipt(r, true);
+      if (receiptIds.has(r.id) || r.id >= data.nextReceiptId) fail();
+      receiptIds.add(r.id);
+    }
+  }
   for (const [rows, active] of [[data.vows.active, true], [data.vows.archive, false]]) for (const v of rows) {
     checkVow(v, active); if (vowIds.has(v.id) || v.id >= data.vows.nextId) fail(); vowIds.add(v.id);
   }
@@ -104,6 +125,20 @@ export function planToolReceipt(ctx, before, impact, event = null) {
   if (!ctx?.world || !before || before.world !== ctx.world || !impact?.changed) return null;
   const world = ctx.world, kind = before.tool;
   const base = { kind, toolId: kind, day: finite(world.day), x: finite(before.x), y: finite(before.y), radius: Math.max(0, finite(before.radius)) };
+  if (objectKinds.includes(kind)) {
+    const object = kind === 'leyline' ? world.leylineById(impact.objectId) : world.siteById(impact.objectId);
+    if (!object) return null;
+    const placed = { ...base, objectId: object.id, x: object.x, y: object.y };
+    if (kind === 'leyline') {
+      const name = text(object.name || `灵脉 ${object.id}`), strength = object.strength;
+      const changed = impact.beforeStrength === null ? `引出${name}，脉势 ${strength.toFixed(2)}`
+        : `${name}的脉势 ${impact.beforeStrength.toFixed(2)} → ${strength.toFixed(2)}`;
+      return { ...placed, name, mode: impact.mode, beforeStrength: impact.beforeStrength, strength,
+        radius: object.radius, direct: [`${changed}，影响半径 ${object.radius} 格。`] };
+    }
+    const name = text(object.name);
+    return { ...placed, name, direct: [`在 (${object.x}, ${object.y}) 安置${kind === 'secret' ? '秘境' : '洞府'}「${name}」。`] };
+  }
   if (kind === 'root') {
     let changedPeople = 0; const people = [];
     for (const e of world.entities) {
@@ -130,10 +165,16 @@ export function planToolReceipt(ctx, before, impact, event = null) {
 export function commitReceipt(world, plan) {
   if (!plan) return null;
   const data = state(world), receipt = { ...copy(plan), id: data.nextReceiptId };
-  bounded(receipt); checkReceipt(receipt);
+  const isObject = objectKinds.includes(receipt.kind);
+  bounded(receipt); checkReceipt(receipt, isObject);
   if (data.nextReceiptId >= MAX) return null;
-  data.nextReceiptId++; data.receipts.push(receipt);
-  if (data.receipts.length > 32) { data.discardedReceipts = Math.min(MAX, data.discardedReceipts + data.receipts.length - 32); data.receipts.splice(0, data.receipts.length - 32); }
+  const group = isObject ? (data.objectReceipts ||= { v: 1, receipts: [], discardedReceipts: 0 }) : data;
+  data.nextReceiptId++;
+  group.receipts.push(receipt);
+  if (group.receipts.length > RECEIPT_LIMIT) {
+    group.discardedReceipts = Math.min(MAX, group.discardedReceipts + 1);
+    group.receipts.shift();
+  }
   return copy(receipt);
 }
 const CELL_KEYS = ['h','w','o','t','s','v','f'];
@@ -199,6 +240,28 @@ export function receiptRevisit(world, receipt) {
       targets.push({ type:'person', ...p.ref });
     }
     uncertain.push('人物经历只按本世身份读取；日志有保留上限，不将其他同名者或转世者视为本人。');
+  } else if (receipt.kind === 'leyline') {
+    const line = world.leylineById(receipt.objectId);
+    if (line) {
+      const owner = world.factionById(line.owner);
+      following.push({ current: true, text: `同一道灵脉当前强度 ${line.strength.toFixed(2)} · ${owner ? owner.name : '无主'}。` });
+      targets.push({ type: 'leyline', id: line.id, x: line.x, y: line.y });
+    } else uncertain.push('原灵脉已失考，只可回到落笔处。');
+    uncertain.push('周边人口、归属与宗门收支还受其他条件影响。');
+  } else if (receipt.kind === 'cave' || receipt.kind === 'secret') {
+    const site = world.siteById(receipt.objectId);
+    if (!site) uncertain.push('地点已不可考，只保留当时的投放记录。');
+    else {
+      targets.push({ type: 'site', id: site.id, x: site.x, y: site.y });
+      following.push({ current: true, text: `同一地点已记录 ${site.visits} 次访问。` });
+      const projection = siteExplorationSnapshot(world, site);
+      for (const row of projection?.history.slice(-4) || []) {
+        following.push({ day: row.day, text: text(row.text) });
+        if (row.actor && !targets.some(t => t.type === 'story-person' && t.ref.id === row.actor.id
+          && t.ref.incarnation === row.actor.incarnation)) targets.push({ type: 'story-person', ref: row.actor });
+      }
+      if (!projection) uncertain.push('这处机缘沿用旧规则，详录只有当前地点与累计访问。');
+    }
   }
   return { direct, following, uncertain, targets };
 }

@@ -21,6 +21,7 @@ import { emitCommittedFact } from '../wanxiang/experiences.js';
 import { learnPractice, techniqueId } from '../wanxiang/practice.js';
 import { initializeProfile } from '../wanxiang/profile.js';
 import { stepEncounters } from '../wanxiang/encounters.js';
+import { personRef } from '../wanxiang/storyFacts.js';
 import { canReachOpportunity } from '../wanxiang/opportunityGeography.js';
 import { startWorkMetric, endWorkMetric, workMetricsEnabled, countWorkMetric } from './workMetrics.js';
 
@@ -31,6 +32,36 @@ export function siteContentState(site, world = null) {
     artifact: !!site?.artifactId && (!world || world.artifacts?.some(a => a.id === site.artifactId && !a.ownerId)) };
 }
 export function siteHasContent(site, world = null) { return Object.values(siteContentState(site, world)).some(Boolean); }
+export const PLAYER_OPPORTUNITY_LIMIT = 8;
+export function playerOpportunityLimitReached(world) {
+  return (world.sites || []).filter(site => site.playerPlanted &&
+    (site.kind === 'secret' ? site.explorationRemaining > 0 : siteHasContent(site,world))).length >= PLAYER_OPPORTUNITY_LIMIT;
+}
+
+/** Read only view for a selected player site. All lookups are bounded to its participants. */
+export function siteExplorationSnapshot(world, siteOrId) {
+  const site = typeof siteOrId === 'object' ? siteOrId : world.sites.find(s => s.id === siteOrId);
+  if (!site) return { siteId:siteOrId, status:'missing', source:'site-expired-or-unavailable', participants:[], history:[] };
+  if (!site.playerPlanted) return null;
+  const scene = world.wanxiang?.encounters?.find(s => s.siteId === site.id && s.stage === 'open');
+  const participants = (scene?.participants || []).filter(p => p.stage === 'travel' || p.stage === 'arrived').map(p => {
+    return { status: p.stage, actor: p.actor ? { ...p.actor } : null };
+  });
+  return { siteId:site.id, plane:site.plantedPlane || world.plane || 'mortal', name:site.name, kind:site.kind,
+    status:(site.kind === 'secret' ? site.explorationRemaining <= 0 : !siteHasContent(site,world)) ? 'dormant' : site.encounterMode ? 'exploring' : 'open',
+    resources:{...siteContentState(site,world), ...(site.kind === 'secret' ? { themedExploration:site.explorationRemaining > 0 } : {})},
+    explorationRemaining:site.kind === 'secret' ? site.explorationRemaining : null,
+    participants, history:(site.explorationHistory || []).map(row => ({ ...row, actor:row.actor ? { ...row.actor } : null })) };
+}
+
+export function recordSiteExploration(world, site, actor, status, text) {
+  if (!site?.playerPlanted) return;
+  const ref = actor?.kind === 'person' ? (Object.hasOwn(actor,'identitySince') ? actor : null)
+    : personRef(site.plantedPlane || world.plane || 'mortal', actor);
+  const subject = ref && { ...ref, name: actor.name || ref.name || '无名' };
+  (site.explorationHistory ||= []).push({ day:world.day, status, actor:subject, text });
+  if (site.explorationHistory.length > 24) site.explorationHistory.shift();
+}
 
 const THEMED_REWARD = 'theme-v1';
 const CAVE_MANUAL_KINDS = ['sword', 'alchemy', 'formation', 'talisman', null];
@@ -55,7 +86,7 @@ export const SITE_LIFESPAN_YEARS = Object.freeze({
 
 /** 一名修士进入秘境后的结算 */
 export function enterSite(world, entity, site, rng) {
-  if (site.encounterMode && (!siteHasContent(site, world) || Math.hypot(entity.x-site.x,entity.y-site.y)>1.5)) return null;
+  if (site.encounterMode && (!(site.kind === 'secret' && site.playerPlanted ? site.explorationRemaining > 0 : siteHasContent(site, world)) || Math.hypot(entity.x-site.x,entity.y-site.y)>1.5)) return null;
   if(site.encounterMode && !world.wanxiang?.encounters?.some(s=>s.siteId===site.id&&s.stage==='open'&&s.participants.some(p=>p.actorId===entity.id&&p.stage==='arrived'&&!p.settled)))return null;
   const arrival=site.encounterMode===true;
   const participant=arrival?world.wanxiang.encounters.find(s=>s.siteId===site.id&&s.stage==='open').participants.find(p=>p.actorId===entity.id):null;
@@ -146,7 +177,7 @@ export function enterSite(world, entity, site, rng) {
     if(arrival)resolveDragonBone(world,entity,site);
     if(world.wanxiang?.enabled && site.godFragmentCharges>0 && grantBloodResource(world,entity,'god-fragment',site.id)) site.godFragmentCharges--;
     if(world.wanxiang?.enabled && site.phoenixFeatherCharges>0 && grantBloodResource(world,entity,'phoenix-feather',site.id)) site.phoenixFeatherCharges--;
-    if(arrival){const before=JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]);emitCommittedFact(world,entity,{id:factId,type:'site-success',siteId:site.id,arrived:true});if(before!==JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]))opportunityCounter(world,'experience');}
+    if(arrival){const before=JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]);emitCommittedFact(world,entity,{id:factId,type:'site-success',siteId:site.id,arrived:true});if(before!==JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]))opportunityCounter(world,'experience');recordSiteExploration(world,site,entity,'success',`入${site.name}，得${gain}`);if(site.kind==='secret')site.explorationRemaining=Math.max(0,site.explorationRemaining-1);}
     if(measuring){countWorkMetric(world,'sites.success');countWorkMetric(world,'sites.reward-events');}
     return { ok: true, gain };
   }
@@ -158,7 +189,7 @@ export function enterSite(world, entity, site, rng) {
   entity.mind = clamp(entity.mind - 6, 0, 100);
   entity.heartDemon = clamp(entity.heartDemon + 4, 0, 100);
   world.record(`【${entity.name}】入${site.name}，重伤而出。`, 'site', entity, siteLocation(world, site));
-  if(arrival){const before=JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]);emitCommittedFact(world,entity,{id:factId,type:'site-failure',siteId:site.id,arrived:true});if(before!==JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]))opportunityCounter(world,'experience');}
+  if(arrival){const before=JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]);emitCommittedFact(world,entity,{id:factId,type:'site-failure',siteId:site.id,arrived:true});if(before!==JSON.stringify([entity.wanxiang?.traits,entity.wanxiang?.states]))opportunityCounter(world,'experience');recordSiteExploration(world,site,entity,'failure',`入${site.name}，重伤而出`);if(site.kind==='secret')site.explorationRemaining=Math.max(0,site.explorationRemaining-1);}
   if(measuring)countWorkMetric(world,'sites.failure');
   return { ok: false };
 }
@@ -311,7 +342,7 @@ export function stepSites(world, dtDays, rng) {
     // 频率压得比较低：地点多起来之后，哪怕每年 0.35 次也足以让
     // 「入某遗蜕，重伤而出」占掉编年史的一半。
     const yearFrac = dtDays / 360;
-    if (!site.encounterMode && !(site.kind === 'cave' && !siteHasContent(site, world)) && rng() < yearFrac * 0.12) {
+    if (!site.playerPlanted && !site.encounterMode && !(site.kind === 'cave' && !siteHasContent(site, world)) && rng() < yearFrac * 0.12) {
       const visitor = findVisitor(world, site, rng);
       if (visitor) {
         site.visits += 1;
@@ -378,8 +409,14 @@ function findVisitor(world, site, rng) {
 
 /** 玩家用神力直接往地图上放一处地点 */
 export function plantSite(world, rng, kind, x, y, theme = 'random') {
-  if (kind === 'secret') return spawnSecretRealm(world, rng, { x, y, radius: 3, accessibleOnly: true }, theme);
-  if (kind === 'cave') return spawnCave(world, rng, { x, y, radius: 3, accessibleOnly: true });
+  if (kind === 'secret' || kind === 'cave') {
+    if (world.wanxiang?.enabled === true && playerOpportunityLimitReached(world)) return null;
+    const site = kind === 'secret' ? spawnSecretRealm(world, rng, { x, y, radius: 3, accessibleOnly: true }, theme)
+      : spawnCave(world, rng, { x, y, radius: 3, accessibleOnly: true });
+    if (site && world.wanxiang?.enabled === true) Object.assign(site, { playerPlanted:true,
+      plantedPlane:world.plane || 'mortal', explorationHistory:[], ...(kind === 'secret' ? { explorationRemaining:2 } : {}) });
+    return site;
+  }
   if (kind === 'formation') return spawnFormation(world, rng, { x, y, radius: 3, accessibleOnly: true });
   return null;
 }

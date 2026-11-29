@@ -98,6 +98,19 @@ export function qiAt(world, x, y, i) {
   return qi > 1 ? 1 : qi;
 }
 
+/** A change to a spirit vein affects qi, without changing terrain or travel. */
+export function recomputeLeylineQi(world, { x, y, radius }) {
+  const x0 = Math.max(0, Math.ceil(x - radius)), y0 = Math.max(0, Math.ceil(y - radius));
+  const x1 = Math.min(world.w - 1, Math.floor(x + radius)), y1 = Math.min(world.h - 1, Math.floor(y + radius));
+  for (let cy = y0; cy <= y1; cy += 1) {
+    for (let cx = x0; cx <= x1; cx += 1) {
+      const i = world.idx(cx, cy);
+      world.qi[i] = qiAt(world, cx, cy, i);
+    }
+  }
+  world.touch({ terrain: false });
+}
+
 export function classify(world, x, y, i = y * world.w + x) {
   const height = world.height[i];
   const water = world.water[i];

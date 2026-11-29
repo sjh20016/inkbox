@@ -1,5 +1,9 @@
 # Inkbox 测试入口与脚本分层
 
+天道归位 V0.2 的 Fast Gate 入口为 `npm run test:v02`，覆盖真实法则消费者、G8 地形精度、因缘与遗物、内容来源及观察纯度。`node scripts/inkbox-v02-playtest.mjs` 运行正式页面的 Edge 双渲染器矩阵。可按 `1366-canvas`、`960-three`、`680-three`、`390-canvas`、`origins`、`expanse` 选择组。`mature` 读取 `INKBOX_V02_MATURE` 中用分号分隔的 v11 文件。`node scripts/inkbox-v02-world-runs.mjs` 支持 `passive`、`law`、`observe` 和 `restore-long`。[试玩](../docs/development/v02/V02_PLAYTEST.md) · [存档与准入](../docs/development/v02/V02_DELIVERY.md)
+
+万象归一 V0.1 的 Fast 新增 `inkbox-v01-powers.mjs`、`inkbox-uni-c-sites.mjs` 和 `inkbox-uni-b1-feud.mjs`。`node scripts/inkbox-v01-playtest.mjs` 使用真实 Edge、正式页面和实际控件，记录双渲染器、桌面与窄屏、两条核心路线及活动态存档。可用参数 `desktop`、`three`、`960`、`680`、`mobile` 选择矩阵成员。增加 `mature` 时，用环境变量 `INKBOX_V01_MATURE_SAVE` 指定有三界运行状态和实际飞升史的成熟 v11 存档。[整合交付](../docs/development/V01_UNIFICATION_DELIVERY.md)
+
 WX-E-M2 adds `test:wx-em2` to Fast for default-off, nested wall attribution, exception unwinding and bounded raw samples. `test:wx-em2:native` compares the frozen combined #72 source with the current source at every complete boundary, using real 100/400-year v11 inputs (`--checkpoint-root=...`). `profile:wx-em2` records independent ABBAABBA Node trials; `profile:wx-em2:browser` uses installed Edge/owned CDP and real Canvas/WebGL. Default browser ABBA has no CPU profiler; `--cpu-profile=1 --rounds=1 --sequence=B` is a separate diagnostic run. Large raw files stay under ignored `reports/local/wx-em2`. These checks do not approve fixed dt or resumable production simulation.
 
 WX-E0 增加 `npm run test:wx-e0` 并进入 Fast：成本卡/受审哈希/新增模块门禁、计量开关的完整世界与 RNG 等价、人物技能资格、原物与地点生命周期。保留原 Fast/Heavy。`profile:wx-e0` 使用固定源码快照和真实检查点做关闭诊断的交错对照，另做阶段计量及 S/B 重放；`test:wx-e0:browser` 使用隔离 Edge/CDP 验证新世界/100年/400年、Canvas/Three、三速度各60秒，另做三视口 UI 检查。`INKBOX_WX_E0_SELF_CHECK=1` 仅为5秒脚本自检；`INKBOX_WX_E0_VIEWPORT_ONLY=1` 只运行两渲染器六组真实视口交互，不代替性能验收；`INKBOX_WX_E0_REPORT_DIR` 可把复测保存到独立目录。规则见 [模拟成本准入合同](../docs/development/SIMULATION_COST_CONTRACT.md)，大检查点和性能JSON仍放忽略目录。

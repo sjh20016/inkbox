@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { World } from '../src/inkbox/world/World.js';
-import { TERRAIN } from '../src/inkbox/core/config.js';
+import { recomputeAll } from '../src/inkbox/world/terrain.js';
 import { personLifeFacts, personLifeRows, personBirthOriginText } from '../src/inkbox/ui/personLifeFacts.js';
 import { settlementInspectCard } from '../src/inkbox/ui/settlementInspector.js';
 import { sectSupplyFacts } from '../src/inkbox/ui/sectSupplyFacts.js';
@@ -8,7 +8,8 @@ import { buildCharacterViewModel } from '../src/inkbox/g1/characterRuntime.js';
 import { serializeWorld, deserializeWorld } from '../src/inkbox/io/save.js';
 
 const world = new World(32, 32, 61001);
-world.height.fill(0.48); world.type.fill(TERRAIN.GRASS); world.water.fill(0); world.fire.fill(0);
+world.height.fill(0.48); world.temp.fill(0.5); world.moist.fill(0.4);
+recomputeAll(world);
 const village = { id: 1, name: '生息村', x: 16, y: 16, hp: 100, faction: 1, food: 90,
   pop: 999, houses: [], fieldTiles: [], level: 1, foundedDay: 0, history: [] };
 const sect = { id: 1, name: '生息门', villages: [1], war: new Set(), resources: { provisions: 5 }, destroyedDay: -1 };

@@ -4,19 +4,20 @@
 // 地形渲染按需刷新（改动了才重画），水文按固定真实时间步推进，
 // 这样即使把时间调到「飞」，地形演化也不会因为帧率而失真。
 
-import { APP, LIMITS, TIME, WORLD_PRESETS, SEA_LEVEL, SPECIES_INFO, TERRAIN_INFO, TERRAIN, INK } from './core/config.js';
+import { APP, LIMITS, TIME, WORLD_PRESETS, SEA_LEVEL, SPECIES_INFO, TERRAIN_INFO, TERRAIN, STRUCT, INK } from './core/config.js';
 import { REALMS, realmLabel, pollutionLabel, POLLUTION_ASCEND_LIMIT } from './core/cultivation.js';
 import { rngStream } from './core/noise.js';
 import { captureRuntimeState, restoreRuntimeState } from './sim/runtimeState.js';
 import { generateWorld } from './world/worldgen.js';
 import { enableWanxiang } from './wanxiang/runtime.js';
+import { initializePlayableScenario } from './world/playableScenarios.js';
 import { createSandboxWorld, creationOptions, parseSeed, syncCreationControls, syncMapProgress } from './ui/worldCreation.js';
 import { accessBounds, canAccess } from './world/mapProgress.js';
 import { createSandboxCombatObservation } from './g2/combatObservationRuntime.js';
 import { createSandboxEnvironmentObservation, environmentPointVisible } from './g2/environmentObservationRuntime.js';
 import { ensureWatch, resolveWatch } from './sim/watch.js';
 import { createSandboxCharacterRuntime } from './g1/sandboxRuntime.js';
-import { bindOpportunityOptions, syncOpportunityOptions, showOpportunityPlacement } from './ui/opportunityTools.js';
+import { bindOpportunityOptions, syncOpportunityOptions, showOpportunityPlacement, showLeylineChange } from './ui/opportunityTools.js';
 // 上界：`generateUpperWorld` 的 seed 收的是**凡间种子**，内部自己派生上界 seed
 // （所以这里绝不能先 xor 一次再传进去，那会双重派生）。
 // `recomputeUpperQi` 是上界专用的灵气补算——**不能用凡间的 `recomputeQi`**：
@@ -47,6 +48,8 @@ import { isControlled } from './sim/possession.js';
 // 发生；**判定 / 漏物 / 闭合**走低频时钟，那个时钟已搬进 `sim/advance.js`
 // （见下面的 `advanceWorld`），本文件不再自己驱动它。
 import { openRifts } from './sim/rifts.js';
+import { leylineAtPoint } from './sim/divine.js';
+import { visibleRift } from './render3d/readers/riftViewModel.js';
 // ⚠️ `advanceWorld` / `createAdvanceState` 是**世界推进的唯一入口**：
 //    `update()` 里原先分散的世界时钟
 //    列表已**整段搬进** `sim/advance.js`。**别在本文件里再抄一遍**——测试侧
@@ -111,10 +114,10 @@ import {
   VIEW_MAX_AREA_FRAC, VIEW_CLICK_PX, viewPlaneForTool, planeLabel, ghostsInRegion,
 } from './ui/realmView.js';
 import { getRealmViewState } from './ui/realmViewState.js';
-import { appendObjectStoryReader } from './ui/storyNavigation.js';
+import { inspectPlaneSubjectPanel, refreshLiveInspection } from './ui/inspectPanel.js';
 // 视界的**穿透检视**（D8-F）：点开窗里的东西看它是什么。**只读**——本模块只产出
 // 字符串行，不暴露任何改状态的接口（「D8 仍然是观察」是结构性的，见其头注释）。
-import { pickRealmSubject, realmInspectRows, resolvePlaneSubject, planeSubjectInspectRows } from './ui/realmInspector.js';
+import { pickRealmSubject, realmInspectRows } from './ui/realmInspector.js';
 import { settlementRuinMarkerId, visibleSettlementRuins } from './world/settlementIdentity.js';
 import { createObserveEchoPanel } from './ui/observeEchoPanel.js';
 import { createJournalPanel } from './ui/journalPanel.js';
@@ -493,7 +496,9 @@ class Sandbox {
     // 幽冥：与凡间同尺寸的第三张图，但没有 TerrainLayer、没有 Life（见 attachNether）。
     // 与上界并列，同样放在 terrain 之后。
     this.attachNether(this.world);
-    if (new URLSearchParams(location.search).get('wanxiang') === '1') enableWanxiang(this.world,{fresh:true,experimental:new URLSearchParams(location.search).get('wxExperiments') === '1'});
+    const query = new URLSearchParams(location.search);
+    enableWanxiang(this.world, { fresh: true, experimental: query.get('wxExperiments') === '1' });
+    initializePlayableScenario(this.world, this.life, options.scenario || 'classic');
     // Product-owned Worlds opt into the journal only after full generation/load.
     if (typeof activateTerrainChanges === 'function') {
       for (const plane of [this.world, this.world.upper, this.world.nether]) if (plane) activateTerrainChanges(plane);
@@ -843,6 +848,7 @@ class Sandbox {
 
   selectTool(id) {
     if (!TOOL_BY_ID[id]) return;
+    if (id !== this.toolId) this.cancelPointerInput?.();
     // ── 关闭路径 ①：切走视界工具（viewUpper / viewNether）就收起视界 ──
     // 视界是「view 模式」的产物：离开这个工具就该离开这个视图。
     // 这也是**唯一的常规出口**——`render()` 只看 `this.selection`，不清的话那扇窗
@@ -950,6 +956,7 @@ class Sandbox {
       this.pointer.paintWorld = null;
       this.pointer.commandWorldGeneration = null;
       this.pointer.actionKind = null;
+      this.pointer.clickOrigin = null;
       this.pointer.down = false;
       this.pointer.painting = false;
       this.pointer.panning = false;
@@ -957,8 +964,6 @@ class Sandbox {
     };
 
     const cancelPointer = () => {
-      // Click tools finish synchronously on pointerdown; a later cancel only
-      // releases pointer state and cannot reverse a completed intervention.
       if (!this.pointer.down && !this.pointer.panning && !this.selectPath) return;
       clearPointer();
     };
@@ -1004,7 +1009,9 @@ class Sandbox {
       }
       if (tool.readonly) {
         this.environmentObservation?.select({ plane: 'mortal', x: this.hoverTile.x, y: this.hoverTile.y });
-        if (!this.inspectWanlingCanvas(this.pointer.x,this.pointer.y) && !this.g1.inspectCanvas(this.pointer.x, this.pointer.y)) this.inspectAt(this.hoverTile.x, this.hoverTile.y);
+        if (!this.inspectMortalFeatureAt?.(this.hoverTile.x, this.hoverTile.y)
+          && !this.inspectWanlingCanvas(this.pointer.x, this.pointer.y)
+          && !this.g1.inspectCanvas(this.pointer.x, this.pointer.y)) this.inspectAt(this.hoverTile.x, this.hoverTile.y);
         return;
       }
       this.history.begin(['drain', 'burn'].includes(tool.id) ? { toolId: tool.id, x: this.hoverTile.x, y: this.hoverTile.y, radius: this.brushRadius } : undefined);
@@ -1014,12 +1021,9 @@ class Sandbox {
         ? { toolId: tool.id, x: this.hoverTile.x, y: this.hoverTile.y }
         : null;
       if (tool.mode === 'click') {
-        // Click powers are already completed world facts at pointerdown. Commit
-        // their local History now so pointercancel cannot pretend to undo HP,
-        // deaths, or other effects that History does not own.
         this.pointer.actionKind = 'click';
         this.pointer.painting = true;
-        endPointer();
+        this.pointer.clickOrigin = { x: this.pointer.x, y: this.pointer.y, point: this.hoverTile, id: e.pointerId };
       } else {
         // Dragging is a preview only until release. This keeps cancellation
         // side-effect free and commits one bounded path through the normal tools.
@@ -1038,6 +1042,11 @@ class Sandbox {
       this.pointer.inside = true;
       const tile = this.camera.pick(this.pointer.x, this.pointer.y, this.world);
       this.hoverTile = tile;
+      const click = this.pointer.clickOrigin;
+      if (click && Math.hypot(click.x - this.pointer.x, click.y - this.pointer.y) >= VIEW_CLICK_PX) {
+        clearPointer();
+        return;
+      }
       if (this.pointer.panning) {
         const dx = this.pointer.x - this.pointer.lastX;
         const dy = this.pointer.y - this.pointer.lastY;
@@ -1073,12 +1082,19 @@ class Sandbox {
         clearPointer();
         return;
       }
+      const click = this.pointer.clickOrigin;
+      if (click && (!this.pointer.inside || (e && e.pointerId !== click.id)
+        || Math.hypot(click.x - this.pointer.x, click.y - this.pointer.y) >= VIEW_CLICK_PX)) {
+        clearPointer();
+        return;
+      }
       if (!admitted && this.pointer.down && this.pointer.actionKind === 'drag')
         rememberStrokePoint(this.world.clampX(this.hoverTile.x), this.world.clampY(this.hoverTile.y));
       if (!admitted && (this.pointer.painting || this.pointer.actionKind === 'drag')) {
         const command = this.commandBridge.create(this.pointer.actionKind === 'drag' ? 'terrain-stroke' : 'power', {
-          toolId: this.tool.id, radius: this.brushRadius, point: { x: this.hoverTile.x, y: this.hoverTile.y },
+          toolId: this.tool.id, radius: this.brushRadius, point: click?.point || { x: this.hoverTile.x, y: this.hoverTile.y },
           points: this.pointer.strokePoints || [],
+          ...(this.tool.id === 'heaven-law' ? { heavenLaw: this.v02?.commandOptions() ?? null } : {}),
         });
         const expectedGeneration = this.pointer.commandWorldGeneration;
         this.lastCommandReceipt = this.commandBridge.dispatch({ ...command, worldGeneration: expectedGeneration },
@@ -1102,7 +1118,7 @@ class Sandbox {
           this.commitSelection(path);
         }
       }
-      if (this.pointer.painting && this.pointer.actionKind === 'click') this.applyTool(true);
+      if (this.pointer.painting && click) this.applyTool(true, { point: click.point });
       if (this.pointer.down && this.pointer.actionKind === 'drag') {
         this.pointer.painting = true;
         const applyStroke = () => {
@@ -1159,6 +1175,7 @@ class Sandbox {
       this.pointer.paintWorld = null;
       this.pointer.commandWorldGeneration = null;
       this.pointer.actionKind = null;
+      this.pointer.clickOrigin = null;
       this.updateCursor();
     };
     canvas.addEventListener('pointerup', endPointer);
@@ -1262,6 +1279,8 @@ class Sandbox {
       try { requestedSeed = parseSeed($('inkSeedInput').value); }
       catch (error) { $('inkSeedInput').setCustomValidity(error.message); this.notify(error.message, 3200); return; }
       const requestedOptions = creationOptions();
+      requestedOptions.scenario = this.creationScenario || 'classic';
+      this.creationScenario = 'classic';
       this.qol.guardDiscard('当前世界有尚未保存的变化，仍要按种子重新开天？', () => {
         void this.qol.runOnce('inkBtnRegen', async () => {
           const seedInput = $('inkSeedInput');
@@ -1637,7 +1656,7 @@ class Sandbox {
   refreshSlots() { return refreshSlotsPanel(this); }
 
   // ── 落笔 ────────────────────────────────────────────────
-  applyTool(isFirst, { point = this.hoverTile, radius = this.brushRadius, targetEntityId, plane = 'mortal' } = {}) {
+  applyTool(isFirst, { point = this.hoverTile, radius = this.brushRadius, targetEntityId, targetLeylineId, plane = 'mortal' } = {}) {
     if (this.committedAuthorityAvailable?.() === false) return;
     const tool = this.tool;
     if (plane !== 'mortal') {
@@ -1656,14 +1675,15 @@ class Sandbox {
       || radius < 1 || radius > Math.max(...LIMITS.brushSizes)) return;
     if (!world.inside(x, y)) return;
     const bounds = accessBounds(world);
-    const accessRadius = tool.id === 'beast' ? 0 : radius;
+    const accessRadius = tool.pointOnly || tool.id === 'beast' ? 0 : radius;
     if (!canAccess(world, x, y) || (world.mapProgress && world.mapProgress.stage < 3 &&
       (x-accessRadius < bounds.x0 || x+accessRadius > bounds.x1 || y-accessRadius < bounds.y0 || y+accessRadius > bounds.y1))) {
       this.notify('此处尚未开放 · 请拓展地图或将笔刷移入开放区域', 2400); return;
     }
+    if (tool.id === 'heaven-law') return this.v02?.placeAt(x, y);
 
     const eventIdBefore = this.life.events.nextEventId;
-    const priorSites = ['secret', 'cave'].includes(tool.id) ? new Set(world.sites.map(site => site.id)) : null;
+    const objectPower = tool.objectReceipt === true;
     const ctx = {
       world,
       life: this.life,
@@ -1674,19 +1694,25 @@ class Sandbox {
       y: y + 0.5,
       radius,
       targetEntityId,
+      targetLeylineId,
       amount: tool.amount,
       history: this.history,
       rng: this.rng,
       siteTheme: this.opportunityTheme || 'random',
+      leylineMode: this.leylineMode || 'create',
       wanlingForm: this.wanlingForm || 'dangkang',
     };
     const observation = observeToolBefore(ctx, tool);
     ctx.result = tool.apply(ctx);
     // Tool effects may invoke legacy setters that do not carry a per-cell note.
-    if (typeof noteAllTerrain === 'function') noteAllTerrain(world);
+    if (!objectPower && typeof noteAllTerrain === 'function') noteAllTerrain(world);
     const impact = observeToolAfter(ctx, observation);
     this.lastToolImpact = impact;
-    if (priorSites) showOpportunityPlacement(this, world.sites.find(site => !priorSites.has(site.id)), ctx.result);
+    if (objectPower) {
+      this.history.queueToolReceipt?.(ctx, observation, impact);
+      if (tool.id === 'leyline') showLeylineChange(this, world.leylineById(impact.objectId), ctx.result);
+      else showOpportunityPlacement(this, world.siteById(impact.objectId), ctx.result);
+    }
     this.dirty = true;
     // ── Q21：**玩家真的改了世界** ⇒ 世界与磁盘上的存档不再一致 ──────────
     // ⚠️ 这一行是 Q21 未保存保护的**主要触发点**。原先它不存在：`markDirty` 只在
@@ -1704,7 +1730,7 @@ class Sandbox {
     //    分桶只为可读：`terrain` / `intervention` 都落在 `DIRTY_EVENTS` 里，
     //    置的同样是「脏」这一个事实。
     if (impact.changed || impact.persistentChanged)
-      this.qol.markDirty(CAUSAL_TOOL_IDS.includes(tool.id) ? 'intervention' : 'terrain');
+      this.qol.markDirty(objectPower || CAUSAL_TOOL_IDS.includes(tool.id) ? 'intervention' : 'terrain');
     // Settlement losses are resolved by the formal, local disaster/Life paths.
     // An unrelated forest brush must not lower a distant wet village's HP.
 
@@ -1991,67 +2017,36 @@ class Sandbox {
   }
 
   inspectPlaneSubject(planeId, ref) {
-    if (!['mortal', 'upper', 'nether'].includes(planeId)) return;
-    ref ||= {};
-    const world = planeId === 'mortal' ? this.world : this.world?.[planeId];
-    if (ref.kind === 'entity' && (ref.entityContainer || 'entities') === 'entities') {
-      const entity = world?.entities.find(e => e.id === ref.entityId);
-      if (entity && ['human', 'cultivator', 'ghost'].includes(entity.sp)) return this.g1.open({ plane: planeId, entityId: ref.entityId });
-    }
-    const picked = resolvePlaneSubject(world, planeId, ref);
-    const card = planeSubjectInspectRows(picked, {
-      day: this.world?.day || 0, watch: this.world?.watch,
-      arrivedLog: world?.arrivedLog, planeLabel: planeLabel(planeId),
-    });
-    const panel = $('inkInspect');
-    if (!panel) return;
-    const settlement = ['settlement', 'settlement-ruin', 'house'].includes(picked?.kind);
-    this.settlementInspection = settlement ? { world, ref: { ...ref } } : null;
-    panel.classList.toggle('settlement-card', settlement);
-    const signature = settlement ? JSON.stringify([planeId, ref, card, this.observeEcho?.focusId()]) : null;
-    if (signature && panel.classList.contains('on') && this.settlementInspectionSignature === signature) return picked;
-    // A low-frequency card refresh must not detach a vow button between its
-    // pointerdown and click, or steal keyboard focus from the same subject.
-    const sameSubject = panel.dataset.plane === planeId && panel.dataset.subjectKind === ref.kind
-      && panel.dataset.subjectId === String(ref.settlementId ?? ref.siteId ?? ref.houseKey ?? '');
-    if (signature && sameSubject && panel.classList.contains('on')
-      && panel.querySelector('.journal-card-actions')?.contains(document.activeElement)) return picked;
-    this.settlementInspectionSignature = signature;
-    const scrollTop = panel.scrollTop;
-    const text = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-    const head = card?.head || `${planeLabel(planeId)} · 检视`;
-    const rows = card?.rows || [['此处', '所选对象已不在当前世界']];
-    panel.dataset.plane = planeId;
-    panel.dataset.subjectKind = ref.kind;
-    panel.dataset.subjectId = String(ref.entityId ?? ref.artifactId ?? ref.siteId ?? ref.leylineId ?? ref.riftId ?? ref.houseKey ?? ref.settlementId ?? '');
-    // Q37：与 `inspectAt` / `inspectPlaneAt` 同一枚短标签（真实位面，不猜窗口）。
-    panel.innerHTML = `<div class="inspect-head">${text(head)}`
-      + `<span class="plane-tag">${planeLabel(planeId)}</span>`
-      + '<button class="ink-x" id="inkInspectClose">×</button></div>'
-      + rows.map(([k, v]) => k === '@section' ? `<div class="inspect-section">${text(v)}</div>`
-        : k === '@history' ? `<p class="inspect-history">${text(v)}</p>`
-        : `<div class="inspect-row"><span>${text(k)}</span><b>${text(v)}</b></div>`).join('')
-      + (card?.factionId != null ? `<button class="inspect-link" data-inspect-faction="${text(card.factionId)}">查看关联宗门</button>` : '')
-      + (card?.predecessors || []).map(ruin => `<button class="inspect-link" data-inspect-ruin="${text(ruin.id)}">旧址 · ${text(ruin.name)}</button>`).join('');
-    panel.classList.add('on');
-    if (card?.settlementId != null) this.observeEcho?.appendCardActions(panel, card.settlementId);
-    if (card?.settlementId != null) this.journal?.appendSettlementActions(panel, card.settlementId, planeId);
-    if (picked?.subject?.id && ['artifact','site','settlement','settlement-ruin'].includes(picked.kind))
-      appendObjectStoryReader(this,panel,{kind:picked.kind,plane:planeId,id:picked.subject.id});
-    panel.scrollTop = scrollTop;
-    for (const button of panel.querySelectorAll('[data-inspect-faction]')) button.addEventListener('click', () => {
-      const faction = this.world.factions.find(item => String(item.id) === button.dataset.inspectFaction);
-      if (!faction || !Number.isFinite(faction.capitalX) || !Number.isFinite(faction.capitalY)) return;
-      this.camera.focusOn(faction.capitalX, faction.capitalY, { zoom: Math.max(this.camera.zoom, 7), duration: SECT_FOCUS_DURATION });
-      this.focusedSectId = faction.id;
-    });
-    for (const button of panel.querySelectorAll('[data-inspect-ruin]')) button.addEventListener('click', () => {
-      const ruin = this.world.settlementRuins?.find(item => String(item.id) === button.dataset.inspectRuin);
-      if (ruin) this.inspectPlaneSubject('mortal', { kind: 'site', siteId: settlementRuinMarkerId(ruin.id) });
-    });
-    $('inkInspectClose').addEventListener('click', () => panel.classList.remove('on'));
-    return picked;
+    return inspectPlaneSubjectPanel(this, planeId, ref);
+  }
+
+  inspectSect(id) {
+    const faction = this.world?.factionById(id);
+    if (!faction || !canAccess(this.world, faction.capitalX, faction.capitalY)) return;
+    if (this.render3d?.active) {
+      this.render3d.setDisplayPlane('mortal');
+      this.render3d.renderer.focusOn(faction.capitalX, faction.capitalY, { duration: SECT_FOCUS_DURATION }, 'mortal');
+    } else this.camera.focusOn(faction.capitalX, faction.capitalY, { zoom: Math.max(this.camera.zoom, 7), duration: SECT_FOCUS_DURATION });
+    spawnFocusPulse(this.focusPulses, faction.capitalX, faction.capitalY);
+    this.focusedSectId = faction.id;
+    this.dirty = true;
+    this.inspectPlaneSubject('mortal', { kind: 'faction', factionId: id });
+  }
+
+  inspectMortalFeatureAt(x, y) {
+    const world = this.world;
+    if (!canAccess(world, x, y)) return null;
+    const building = world.struct[world.idx(x, y)];
+    const roof = building === STRUCT.HOUSE || building === STRUCT.HALL;
+    const village = world.villages.find(v => (Math.round(v.x) === x && Math.round(v.y) === y)
+      || (roof && v.houses?.some(h => h.x === x && h.y === y)));
+    if (village) return this.inspectPlaneSubject('mortal', { kind: 'settlement', settlementId: village.id });
+    const site = world.sitesNear(x, y, 1.15).find(({ site }) => canAccess(world, site.x, site.y))?.site;
+    if (site) return this.inspectPlaneSubject('mortal', { kind: 'site', siteId: site.id });
+    const line = leylineAtPoint(world, x, y, 1.15);
+    if (line) return this.inspectPlaneSubject('mortal', { kind: 'leyline', leylineId: line.id });
+    const rift = world.rifts.find(r => Math.hypot(r.x - x, r.y - y) <= 1.15 && visibleRift(r) && canAccess(world, r.x, r.y));
+    return rift ? this.inspectPlaneSubject('mortal', { kind: 'rift', riftId: rift.id }) : null;
   }
 
   /** Route a pick by its actual plane; cross-realm inspection never selects a mortal cell. */
@@ -2079,11 +2074,13 @@ class Sandbox {
     const rows = card ? card.rows : [['此处', '窗内无可检视之物']];
     const panel = $('inkInspect');
     if (!panel) return;
-    this.settlementInspection = null;
+    this.liveInspection = null;
     panel.classList.remove('settlement-card');
     // Q37：标出**这一格真正属于哪一界**（读的是检视器自己的 `planeId`，
     // 不是「当前开着哪扇窗」）。窗内检视恒非凡间，所以这个标签必然与凡间那张卡不同。
     panel.dataset.plane = planeId;
+    panel.dataset.subjectKind = picked?.kind || 'terrain';
+    panel.dataset.subjectId = String(picked?.subject?.id ?? '');
     panel.innerHTML = `<div class="inspect-head">${head}`
       + `<span class="plane-tag">${plane.label}</span>`
       + '<button class="ink-x" id="inkInspectClose">×</button></div>'
@@ -2118,6 +2115,8 @@ class Sandbox {
     this.environmentObservation?.select({ plane: 'mortal', x, y });
     this.selected = { x, y };
     const world = this.world;
+    const feature = this.inspectMortalFeatureAt(x, y);
+    if (feature) return feature;
     const i = world.idx(x, y);
     const info = TERRAIN_INFO[world.type[i]];
     const wild=(world.wanling?.units||[]).filter(u=>u.hp>0&&Math.hypot(u.x-x-.5,u.y-y-.5)<2.5)
@@ -2130,7 +2129,7 @@ class Sandbox {
     const ruin = visibleSettlementRuins(world).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))
       .find(item => Math.hypot(item.x - x, item.y - y) < 3);
     if (ruin) return this.inspectPlaneSubject('mortal', { kind: 'site', siteId: settlementRuinMarkerId(ruin.id) });
-    this.settlementInspection = null;
+    this.liveInspection = null;
     $('inkInspect')?.classList.remove('settlement-card');
     let people = 0;
     let strongest = null;
@@ -2298,6 +2297,8 @@ class Sandbox {
     // ⚠️ 标签读的是**检视器自己的位面**，不是「当前开着哪扇窗」——
     //    窗内检视（`inspectPlaneAt`）会把它改成上界 / 幽冥。
     panel.dataset.plane = 'mortal';
+    panel.dataset.subjectKind = 'terrain';
+    panel.dataset.subjectId = '';
     panel.innerHTML = `<div class="inspect-head">格 (${x}, ${y})`
       + '<span class="plane-tag">凡间</span>'
       + '<button class="ink-x" id="inkInspectClose">×</button></div>'
@@ -2560,6 +2561,7 @@ class Sandbox {
     const rendered3d = this.render3d?.render(now);
     endBreakdown(threeSpan, { rendered: !!rendered3d });
     this.transitPanel?.frame(now);
+    this.v02?.frame(now);
     if (rendered3d) return;
     canvasSpan = beginBreakdown('render.canvas');
     const ctx = this.ctx;
@@ -2647,7 +2649,8 @@ class Sandbox {
       if (!tool.readonly && tool.mode === 'drag') {
         this.units.drawBrush(ctx, this.camera, world, this.hoverTile.x, this.hoverTile.y, this.brushRadius, TOOL_CURSOR[this.toolId]);
       } else if (!tool.readonly) {
-        this.units.drawBrush(ctx, this.camera, world, this.hoverTile.x, this.hoverTile.y, Math.max(2, this.brushRadius * 0.5), TOOL_CURSOR[this.toolId]);
+        this.units.drawBrush(ctx, this.camera, world, this.hoverTile.x, this.hoverTile.y,
+          tool.pointOnly ? 1 : Math.max(2, this.brushRadius * 0.5), TOOL_CURSOR[this.toolId]);
       } else {
         this.units.drawSelection(ctx, this.camera, world, this.hoverTile.x, this.hoverTile.y);
       }
@@ -2729,21 +2732,8 @@ class Sandbox {
     this.journal?.refresh(false);
     this.wanlingCodex?.refresh(false);
     this.wanlingSelection?.refresh();
-    const inspection = this.settlementInspection, inspectPanel = $('inkInspect');
-    if (inspection) {
-      if (inspection.world !== world) {
-        this.settlementInspection = null;
-        inspectPanel?.classList.remove('on', 'settlement-card');
-      } else if (inspectPanel?.classList.contains('on')) {
-        let ref = inspection.ref;
-        if (ref.settlementId != null && !resolvePlaneSubject(world, 'mortal', ref)) {
-          ref = world.villages.some(v => v.id === ref.settlementId)
-            ? { kind: 'settlement', settlementId: ref.settlementId }
-            : { kind: 'site', siteId: settlementRuinMarkerId(ref.settlementId) };
-        }
-        this.inspectPlaneSubject('mortal', ref);
-      }
-    }
+    refreshLiveInspection(this, $('inkInspect'));
+    this.v02?.update();
     syncMapProgress(this);
     this.g1.refresh();
     this.combatObservation?.refresh();
@@ -2776,18 +2766,7 @@ class Sandbox {
       factionList.addEventListener('click', (ev) => {
         const row = ev.target.closest('[data-faction-id]');
         if (!row) return;
-        const f = this.world && this.world.factionById(Number(row.dataset.factionId));
-        if (!f) return;
-        // 找宗门：镜头**滑**过去（0.85 秒），落点浮一个墨环。
-        // 走 `focusOn` 而不是直接赋值——玩家一拖 / 一滚 / 按 H 就立刻接管（见 camera.js）。
-        this.camera.focusOn(f.capitalX, f.capitalY, {
-          zoom: Math.max(this.camera.zoom, 7),
-          duration: SECT_FOCUS_DURATION,
-        });
-        spawnFocusPulse(this.focusPulses, f.capitalX, f.capitalY);
-        // D7-F：记住「正在观察这家宗门」——有它的战事就画一条战线（见 render 里的 drawWarLines）。
-        this.focusedSectId = f.id;
-        this.dirty = true;
+        this.inspectSect(Number(row.dataset.factionId));
       });
       this.factionListBound = true;
     }

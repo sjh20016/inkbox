@@ -12,6 +12,8 @@
 //   daoCompanionSystem.js:3-8   道侣感应（突破共鸣 25% / 心悸 40% / 陨落 80%）
 
 import { clamp } from '../core/noise.js';
+import { SPECIES } from '../core/config.js';
+import { recordLifeEvent } from './biography.js';
 
 export const RELATION_TYPES = Object.freeze({
   MENTOR: 'mentor',
@@ -62,12 +64,14 @@ export function addRelation(a, b, type, score) {
   const mapB = ensureRelations(b);
   const entry = mapA.get(b.id) || { type, score: 0, since: a.age || 0 };
   entry.type = type;
+  if (entry.bloodFeud && type !== RELATION_TYPES.ENMITY) delete entry.bloodFeud;
   entry.score = clamp(entry.score + score, -100, 100);
   mapA.set(b.id, entry);
 
   const mirror = mirrorType(type);
   const entryB = mapB.get(a.id) || { type: mirror, score: 0, since: b.age || 0 };
   entryB.type = mirror;
+  if (entryB.bloodFeud && mirror !== RELATION_TYPES.ENMITY) delete entryB.bloodFeud;
   entryB.score = clamp(entryB.score + score, -100, 100);
   mapB.set(a.id, entryB);
   return entry;
@@ -282,13 +286,72 @@ export function stepRelations(world, life, dtDays, rng) {
   }
 }
 
-/** 某人死后，所有指向他的关系都要处理（师徒改旧师、道侣哀恸） */
+const CLOSE_BONDS = new Set([RELATION_TYPES.KIN, RELATION_TYPES.LOVER, RELATION_TYPES.MENTOR, RELATION_TYPES.DISCIPLE]);
+const HOSTILE_BONDS = new Set([RELATION_TYPES.RIVAL, RELATION_TYPES.ENMITY]);
+const person = e => e && (e.sp === SPECIES.HUMAN || e.sp === SPECIES.CULTIVATOR);
+const lifeKey = e => `${e.id}:${e.incarnation ?? 1}:${e.possessedBy?.day ?? 'native'}`;
+
+export function feudRecord(entity, opponent) {
+  const rel = entity.relations?.get(opponent.id);
+  const feud = rel?.bloodFeud;
+  return rel?.type === RELATION_TYPES.ENMITY && feud?.self === lifeKey(entity)
+    && feud.other === lifeKey(opponent) ? feud : null;
+}
+
+/** Only a committed fatal blow and a pre-existing close bond can establish a feud. */
+function establishBloodFeuds(world, victim) {
+  const killerId = victim.killedBy?.id;
+  if (!person(victim) || victim.hp > 0 || !Number.isSafeInteger(killerId) || killerId === victim.id) return;
+  const killer = world.entities.find(e => e.id === killerId);
+  if (!person(killer) || killer.hp <= 0) return;
+  for (const mourner of world.entities) {
+    if (!person(mourner) || mourner.hp <= 0 || mourner === victim || mourner === killer) continue;
+    const family = mourner.parentA === victim.id || mourner.parentB === victim.id
+      || victim.parentA === mourner.id || victim.parentB === mourner.id;
+    const close = [mourner.relations?.get(victim.id), victim.relations?.get(mourner.id)]
+      .some(r => r && CLOSE_BONDS.has(r.type) && r.score >= 50);
+    if (!family && !close) continue;
+    const a = mourner.relations?.get(killerId), b = killer.relations?.get(mourner.id);
+    if ((a && !HOSTILE_BONDS.has(a.type)) || (b && !HOSTILE_BONDS.has(b.type))) continue;
+    if (feudRecord(mourner, killer)) continue;
+    const feud = { self: lifeKey(mourner), other: lifeKey(killer), victimId: victim.id, lastYear: -1 };
+    ensureRelations(mourner).set(killerId, { type: RELATION_TYPES.ENMITY, score: Math.min(-60, a?.score ?? 0), since: a?.since ?? mourner.age ?? 0, bloodFeud: feud });
+    const text = `【${mourner.name}】因【${victim.name}】遇害，与凶手【${killer.name}】结下血仇。`;
+    recordLifeEvent(world, mourner, 'relation', text, { semanticKey: `blood-feud:${feud.self}|${feud.other}|${victim.id}`, importance: 80 });
+    world.record(text, 'relation', killer);
+  }
+}
+
+/** Existing near-combat remains the only engagement path. */
+export function recordBloodFeudEncounter(world, attacker, target) {
+  if (!person(attacker) || !person(target)) return;
+  recordFeudHit(world, attacker, target);
+  recordFeudHit(world, target, attacker);
+}
+
+function recordFeudHit(world, avenger, killer) {
+  const feud = feudRecord(avenger, killer);
+  if (!feud) return;
+  const year = Math.floor(world.day / 360);
+  if (feud.lastYear === year) return;
+  feud.lastYear = year;
+  recordLifeEvent(world, avenger, 'duel', `【${avenger.name}】与血仇【${killer.name}】再次交手，仇怨未了。`,
+    { semanticKey: `blood-feud-encounter:${killer.id}:${year}:${feud.self}|${feud.other}`, importance: 65 });
+}
+
+/** 某人死后，先处理可核实的血仇，再清理旧关系。 */
 export function onDeathRelations(world, entity, rng) {
+  establishBloodFeuds(world, entity);
   for (let i = 0; i < world.entities.length; i += 1) {
     const other = world.entities[i];
     if (!other.relations) continue;
     const rel = other.relations.get(entity.id);
     if (!rel) continue;
+    if (rel.type === RELATION_TYPES.ENMITY && person(other) && other.hp > 0 && feudRecord(other, entity)) {
+      const text = `【${entity.name}】身死，【${other.name}】的血仇至此结束。`;
+      recordLifeEvent(world, other, 'relation', text, { semanticKey: `blood-feud-end:${entity.id}`, importance: 75 });
+      world.record(text, 'relation', entity);
+    }
     if (rel.type === RELATION_TYPES.MENTOR || rel.type === RELATION_TYPES.DISCIPLE) {
       other.relations.delete(entity.id);
       other.mind = clamp((other.mind || 60) - 8, 0, 100);

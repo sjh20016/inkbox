@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { World } from '../src/inkbox/world/World.js';
+import { Life } from '../src/inkbox/sim/life.js';
+import { addRelation, onDeathRelations, recordBloodFeudEncounter, RELATION_TYPES } from '../src/inkbox/sim/relations.js';
+import { serializeWorld, deserializeWorld } from '../src/inkbox/io/save.js';
+import { TERRAIN } from '../src/inkbox/core/config.js';
+
+const world = new World(32, 32, 741);
+world.day = 360;
+const make = (name, extra = {}) => world.addEntity({ name, sp: 'cultivator', x: 10, y: 10,
+  hp: 100, maxHp: 100, level: 8, age: 100, lifespan: 100000, relations: new Map(),
+  log: [], artifacts: [], techniques: [], ...extra });
+const victim = make('受害者');
+const killer = make('凶手');
+const child = make('子女', { parentA: victim.id });
+const friend = make('友人');
+const stranger = make('路人');
+const spouse = make('道侣');
+addRelation(spouse, victim, RELATION_TYPES.LOVER, 60);
+addRelation(friend, victim, RELATION_TYPES.COMRADE, 90);
+addRelation(child, killer, RELATION_TYPES.COMRADE, 80);
+victim.hp = 0;
+onDeathRelations(world, victim, () => .5);
+assert.equal(spouse.relations.get(killer.id), undefined, 'unattributed death creates no feud');
+addRelation(spouse, victim, RELATION_TYPES.LOVER, 60);
+victim.killedBy = { id: killer.id, name: killer.name };
+onDeathRelations(world, victim, () => .5);
+assert.equal(child.relations.get(killer.id).type, RELATION_TYPES.COMRADE, 'existing friendship is preserved');
+assert.equal(spouse.relations.get(killer.id).type, RELATION_TYPES.ENMITY);
+assert(spouse.relations.get(killer.id).score < -40);
+assert.equal(friend.relations.get(killer.id), undefined);
+assert.equal(stranger.relations.get(killer.id), undefined);
+const life = new Life(world, () => .5);
+life.rebuildGrid();
+assert(life.findEnemy(spouse, 2) === killer, 'native nearby enemy consumer engages killer');
+recordBloodFeudEncounter(world, spouse, killer);
+assert(spouse.log.some(r => r.key.startsWith(`blood-feud-encounter:${killer.id}:`)));
+const n = spouse.log.length;
+recordBloodFeudEncounter(world, spouse, killer);
+assert.equal(spouse.log.length, n, 'one encounter fact per year');
+killer.hp = 0;
+onDeathRelations(world, killer, () => .5);
+assert(spouse.log.some(r => r.key === `blood-feud-end:${killer.id}`));
+assert(!spouse.relations.has(killer.id));
+console.log('UNI-B1 feud formation, nearby engagement, continuation, end, and guards passed');
+
+const live = new World(32, 32, 744);
+live.day = 720;
+live.height.fill(.5);
+live.water.fill(0);
+live.type.fill(TERRAIN.GRASS);
+const born = (name, extra = {}) => live.addEntity({ name, sp: 'cultivator', x: 10, y: 10,
+  hp: 100, maxHp: 100, level: 5, age: 100, lifespan: 100000, kills: 0,
+  relations: new Map(), log: [], artifacts: [], techniques: [], ...extra });
+const dead = born('甲');
+const slayer = born('乙', { level: 50 });
+const heir = born('丙', { parentA: dead.id });
+const actualLife = new Life(live, () => .5);
+for (let i = 0; i < 100 && dead.hp > 0; i += 1) actualLife.attack(slayer, dead, 1000);
+assert(dead.hp <= 0 && dead.killedBy?.id === slayer.id, `fatal hit carries real killer (hp=${dead.hp}, killer=${dead.killedBy?.id})`);
+actualLife.step(0.01);
+assert(!live.entities.includes(dead), 'normal death sweep removed victim');
+assert.equal(heir.relations.get(slayer.id)?.type, RELATION_TYPES.ENMITY, `relations=${JSON.stringify([...heir.relations])}, alive=${live.entities.map(e=>e.name).join(',')}`);
+actualLife.rebuildGrid();
+assert.equal(actualLife.findEnemy(heir, 2), slayer);
+const saved = serializeWorld(live);
+const restored = deserializeWorld(JSON.parse(JSON.stringify(saved)));
+const restoredHeir = restored.entities.find(e => e.id === heir.id);
+const restoredSlayer = restored.entities.find(e => e.id === slayer.id);
+assert.equal(restoredHeir.relations.get(slayer.id)?.type, RELATION_TYPES.ENMITY);
+recordBloodFeudEncounter(restored, restoredHeir, restoredSlayer);
+assert(restoredHeir.log.some(r => r.key.startsWith(`blood-feud-encounter:${slayer.id}:`)));
+console.log('UNI-B1 native fatal attack, death sweep, near combat, v11 persistence passed');
