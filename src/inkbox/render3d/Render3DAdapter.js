@@ -183,7 +183,12 @@ export class Render3DAdapter {
         const reason = this.editReason(hit);
         if (reason) { this.sandbox.notify(reason, 2400); return; }
         const tool = TOOL_BY_ID[this.mode];
-        if (tool.mode === 'click') { this.commitPower(hit); return; }
+        if (tool.mode === 'click') {
+          this.canvas.setPointerCapture(e.pointerId);
+          this.powerClick = { hit, world: this.sandbox.world, mode: this.mode,
+            id: e.pointerId, x: e.clientX, y: e.clientY };
+          return;
+        }
         this.canvas.setPointerCapture(e.pointerId);
         this.powerStroke = { world: this.sandbox.world, mode: this.mode, radius: this.radius, points: [] };
         this.samplePowerStroke(e);
@@ -197,6 +202,8 @@ export class Render3DAdapter {
     });
     this.listen(this.canvas, 'pointermove', e => {
       this.pointer = { x: e.clientX, y: e.clientY };
+      if (this.powerClick && Math.hypot(e.clientX - this.powerClick.x, e.clientY - this.powerClick.y) >= VIEW_CLICK_PX)
+        this.powerClick = null;
       if (this.realmDraw) { this.sampleRealmDraw(e); return; }
       if (this.powerStroke) { this.samplePowerStroke(e); return; }
       if (this.drainStroke) { this.sampleDrainStroke(e); return; }
@@ -208,10 +215,10 @@ export class Render3DAdapter {
     // ⚠️ 只有 pointerup 才**提交**；pointercancel / lostpointercapture 一律**取消**
     //    （拖动被打断不该开出一扇玩家没画完的窗）。
     this.listen(this.canvas, 'pointerup', e => { if(this.stroke){const hit=this.hit(e);if(this.canSculpt(hit))this.stroke.sample(hit.world);}});
-    this.listen(this.canvas, 'pointerup', e => { this.commitPowerStroke(e); this.commitDrainStroke(e); });
+    this.listen(this.canvas, 'pointerup', e => { this.commitPowerClick(e); this.commitPowerStroke(e); this.commitDrainStroke(e); });
     this.listen(this.canvas, 'pointerup', e => { this.commitRealmDraw(e); this.endStroke(); });
     for (const event of ['pointercancel', 'lostpointercapture']) this.listen(this.canvas, event, () => this.cancelStroke());
-    this.listen(this.canvas, 'pointerleave', () => { this.pointer = null; this.renderer.brush(null); });
+    this.listen(this.canvas, 'pointerleave', () => { this.powerClick = null; this.pointer = null; this.renderer.brush(null); });
     this.listen(window, 'blur', () => { this.cancelStroke(); this.pointer = null; this.clearCameraKeys(); this.invalidateHover('blur'); });
     this.listen(window, 'focusin', e => { if (this.isEditableTarget(e.target)) this.clearCameraKeys(); });
     this.listen(document, 'visibilitychange', () => { if (document.hidden) this.clearCameraKeys(); });
@@ -475,10 +482,17 @@ export class Render3DAdapter {
     this.sandbox.lastCommandReceipt = receipt;
     return receipt.ok ? receipt.value : false;
   }
+  commitPowerClick(event) {
+    const press = this.powerClick;
+    this.powerClick = null;
+    if (!press || press.id !== event.pointerId || press.world !== this.sandbox.world || press.mode !== this.mode
+      || Math.hypot(event.clientX - press.x, event.clientY - press.y) >= VIEW_CLICK_PX) return false;
+    return this.commitPower(press.hit);
+  }
   commitPower(hit, admitted = false) {
     if (!admitted && this.sandbox.commandBridge) return this.dispatchCommittedEdit('power', {
       toolId: this.mode, radius: this.radius, point: hit?.world ? { x: Math.round(hit.world.x), y: Math.round(hit.world.y) } : null,
-      targetEntityId: hit?.entityId ?? null, plane: hit?.plane ?? null,
+      targetEntityId: hit?.entityId ?? null, targetLeylineId: hit?.leylineId ?? null, plane: hit?.plane ?? null,
     }, () => this.commitPower(hit, true));
     const tool = TOOL_BY_ID[this.mode], world = this.sandbox.world;
     if (!this.active || !tool || tool.mode !== 'click' || world !== this.renderer.world) return false;
@@ -490,7 +504,8 @@ export class Render3DAdapter {
     const point = { x: Math.round(hit.world.x), y: Math.round(hit.world.y) };
     this.sandbox.history.begin({ toolId: tool.id, ...point, radius: this.radius });
     try {
-      this.sandbox.applyTool(true, { point, radius: this.radius, targetEntityId: hit.entityId, plane: hit.plane });
+      this.sandbox.applyTool(true, { point, radius: this.radius, targetEntityId: hit.entityId,
+        targetLeylineId: hit.leylineId, plane: hit.plane });
       this.sandbox.history.end(tool.name);
       this.sandbox.observeEcho?.refresh?.();
       if (this.sandbox.history.lastJournalReceipt) {
@@ -635,7 +650,7 @@ export class Render3DAdapter {
     if (message && this.editStateNode && this.editStateNode.textContent !== message) this.editStateNode.textContent = message;
   }
   cancelStroke() {
-    this.powerStroke = null; this.drainStroke = null; this.cancelRealmDraw();
+    this.powerClick = null; this.powerStroke = null; this.drainStroke = null; this.cancelRealmDraw();
     if (this.stroke?.world === this.sandbox.world) {
       const entry = this.stroke.finish?.({ present: false });
       if (entry) this.applyTerrainDirty(restoreTerrainStroke(this.stroke.world, entry, 'before'));
@@ -779,7 +794,8 @@ export class Render3DAdapter {
     const hit = this.pointer ? this.hoverHit(this.pointer.x, this.pointer.y) : null;
     this.updatePowerTarget(hit);
     this.syncFeedback();
-    this.renderer.brush(this.mode === 'inspect' || this.editReason(hit) ? null : hit, this.radius);
+    this.renderer.brush(this.mode === 'inspect' || this.editReason(hit) ? null : hit,
+      TOOL_BY_ID[this.mode]?.pointOnly ? 1 : this.radius);
     const editState = this.editStateNode;
     if (editState && this.mode !== 'inspect') {
       const editText = this.editReason(hit) ||

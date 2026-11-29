@@ -70,7 +70,8 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
   }
   const canvasArts = add(left, el('section', 'r1-arts-sheet')); canvasArts.id = 'r1CanvasArts'; canvasArts.setAttribute('aria-label', '神力符匣');
   const ch = head('山形'); canvasArts.append(ch.header); const canvasTitle = ch.heading;
-  move($('inkTools'), canvasArts); move($('inkWanlingQuick'), canvasArts); move($('inkOpportunityOptions'), canvasArts);
+  const daoOptions = $('inkOpportunityOptions');
+  move($('inkTools'), canvasArts); move($('inkWanlingQuick'), canvasArts); move(daoOptions, canvasArts);
   const footerClusters = [...doc.querySelectorAll('.bottom > .cluster')];
   move(footerClusters[1], canvasArts); move($('inkToolHint'), canvasArts); move($('inkToolState'), canvasArts);
   let nativeTitle = el('h2', '', '山形');
@@ -277,6 +278,10 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
     body.dataset.r1Realm = three ? sandbox.render3d.renderer.activePlane : 'mortal';
     const quick = $('inkWanlingQuick'), sheet = three ? $('r1NativeArts') : canvasArts;
     if (quick && sheet && quick.parentNode !== sheet) sheet.insertBefore(quick, (three ? sheet.querySelector('.r1-native-strips') : $('inkTools'))?.nextSibling || null);
+    if (daoOptions && sheet && daoOptions.parentNode !== sheet) {
+      if (quick?.parentNode === sheet) quick.after(daoOptions);
+      else sheet.append(daoOptions);
+    }
     sandbox.wanlingSelection?.refresh();
     const mode = three ? sandbox.render3d.mode : sandbox.toolId;
     for (const b of realmButtons) b.setAttribute('aria-pressed', String(b.dataset.realmPlane === body.dataset.r1Realm));

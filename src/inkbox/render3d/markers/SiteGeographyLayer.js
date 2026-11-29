@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { EnvironmentBatch } from '../environment/EnvironmentBatch.js';
+import { HISTORICAL_RUIN_ASSET } from '../environment/EnvironmentAssetLibrary.js';
 import { decorationFootprintOwned, decorationGround } from '../environment/RealmDecorationLayer.js';
 import { projectedPixels, chooseLOD, budgetLOD } from '../lod/PresentationBudget.js';
 import { TERRAIN_INFO } from '../../core/config.js';
+import { settlementRuinForMarker } from '../../world/settlementIdentity.js';
+import { SETTLEMENT_RUINS_LIMIT } from '../../sim/settlementResilience.js';
 
 const CAPACITY = 256;
 const FORMATION_PART_CAPACITY = CAPACITY * 8;
@@ -26,6 +29,9 @@ export class SiteGeographyLayer {
     if (enabled && library && material && ids.length && !this.batch) {
       const formation=ids.includes(SITE_ASSETS.formation)?library.assetInfo(SITE_ASSETS.formation):null;
       const nodeCapacities=formation?.compositeParts ? {[formation.lods[0]]:FORMATION_PART_CAPACITY} : {};
+      if (ids.includes(HISTORICAL_RUIN_ASSET)) {
+        for (const node of library.assetInfo(HISTORICAL_RUIN_ASSET).lods) nodeCapacities[node] = SETTLEMENT_RUINS_LIMIT;
+      }
       this.batch = new EnvironmentBatch(library, { material, capacity: CAPACITY, nodeCapacities, assetIds: ids, pickField: 'renderSites' });
       this.group.add(this.batch.group);
     }
@@ -46,7 +52,7 @@ export class SiteGeographyLayer {
       active.add(item.id);
       if (!centerOwned(this.regionGeometry, this.regionInside, item)) continue;
       siteCount++;
-      const assetId = SITE_ASSETS[kind];
+      const assetId = kind === 'ruin' && settlementRuinForMarker(this.world, item.id) ? HISTORICAL_RUIN_ASSET : SITE_ASSETS[kind];
       if (!this.enabled || !this.productionEnabled || !this.batch || !assetId || !this.batch.assetIds.includes(assetId)) continue;
       const asset = this.batch.library.assetInfo(assetId),shape = asset.footprint;
       const footprint = { x: item.x, y: item.y, width: shape.width, depth: shape.depth, h: shape.height, rotationY: 0 };
@@ -93,7 +99,7 @@ function siteRecords(elevation,coordinates,asset,footprint,item,kind,lod) {
 }
 function worldAssets(world, library) {
   if (world?.plane !== 'mortal' || !library || library.disposed) return [];
-  return Object.values(SITE_ASSETS).filter(id => library.manifest?.assets?.[id]);
+  return [...Object.values(SITE_ASSETS), HISTORICAL_RUIN_ASSET].filter(id => library.assets?.[id]);
 }
 function centerOwned(region, inside, item) { return !region || region.allInside || region.isInsideCell(item.x,item.y) === inside; }
 function terrainSuitable(world, f) {

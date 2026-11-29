@@ -56,11 +56,12 @@ export function createCreationHost(sandbox, root) {
     if (action.type === 'continue-game') { close(); return; }
     if (action.type === 'open-help') { close(); sandbox.qol.openHelp(); return; }
     if (action.type === 'create-world') {
-      const { preset, seed, terrainPreset, generationVersion, progressive } = action.options;
+      const { preset, seed, terrainPreset, generationVersion, progressive, scenario } = action.options;
       $('inkPresetSelect').value = preset;
       $('inkSeedInput').value = String(seed);
       $('inkTerrainSelect').value = generationVersion === 1 ? 'legacy' : terrainPreset;
       $('inkProgressive').checked = progressive;
+      sandbox.creationScenario = scenario;
       close();
       $('inkBtnRegen').click();
       return;

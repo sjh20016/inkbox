@@ -22,7 +22,12 @@ function artifactStory(world,ref) {
   const {a,plane,owner}=matches[0], labels={forged:'炼成',gained:'所得',inherited:'传承',found:'拾得',lost:'遗落',spirit:'器灵'};
   if(plane!==ref.plane)return {cards:[],stats:{rejected:1,reason:'原物已跨界，原位面引用不能证明当前沿革；请从当前原物检视重新读取'}};
   const rows=ordered((a.history||[]).slice(-10).map((h,sourceOrder)=>({h,sourceOrder})).filter(({h})=>Array.isArray(h)&&Number.isFinite(h[0])&&h[0]>=0&&h[0]<=(world.day??0)&&typeof h[1]==='string')
-    .map(({h,sourceOrder})=>({...fact('artifact-history',`artifact:${a.id}:${JSON.stringify(h)}`,h[0],h[1],`据履历所记：${labels[h[1]]||h[1]}${h[2]?` · ${h[2]}（仅为履历姓名）`:''}`),sourceOrder})));
+    .map(({h,sourceOrder})=>{
+      const location=h[3], hasLossSite=h[1]==='lost'&&PLANES.includes(location?.plane)
+        && Number.isSafeInteger(location.x)&&Number.isSafeInteger(location.y);
+      const where=hasLossSite ? `于${{mortal:'凡界',upper:'上界',nether:'幽冥'}[location.plane]} (${location.x}, ${location.y})` : '';
+      return {...fact('artifact-history',`artifact:${a.id}:${JSON.stringify(h)}`,h[0],h[1],`据履历所记：${labels[h[1]]||h[1]}${where}${h[2]?` · ${h[2]}（履历姓名）`:''}`),sourceOrder};
+    }));
   if(!rows.length)return {cards:[],stats:{rejected:1,reason:'原物没有留存履历'}};
   const coherent=owner ? a.ownerId===owner.id && owner.hp>0 : a.ownerId===0;
   const summary=coherent ? owner ? `「${a.name||'无名原物'}」现由${owner.name||'无名者'}持有；旧主身份仅据原物履历记载。` : `「${a.name||'无名原物'}」现为无主原物，当前位于${plane}（${a.x}, ${a.y}）。` : '当前库存与所有权不一致，去向未能核实。';
@@ -34,7 +39,7 @@ function artifactStory(world,ref) {
   const outcome=!coherent?'ownership-unproven':!owner?'current-location':recovered?'loss-and-recovery-attested':transfers?'transfers-attested':rows.some(row=>['forged','spirit'].includes(row.type))?'provenance-known':'current-location';
   const historyPhrase=recovered?'留存履历可证此物曾遗落，后来重新为人取得；未证明原主寻找或寻回。':transfers?`辗转有迹，留存 ${transfers} 次相关取得记录。`:'来历有据；没有可证的遗落及后来重新取得的完整经过。';
   const card=projection('old-object',ref,'旧物寻踪',[...rows,fact('current-artifact',`artifact-current:${a.id}`,world.day??0,'current-location',summary,'C')],{summary:`${historyPhrase}${summary}`,status:coherent?'resolved':'unresolved',outcome,related,
-    reason:`履历仅保留最近10条；留存的易主记录${transfers}条，不代表完整换主总数。姓名不能证明旧主身份；现址不能证明当年遗落位置，当前归属可考不代表寻回成功。`});
+    reason:`留存履历最多 10 条，其中取得记录 ${transfers} 条。旧主沿用履历姓名，遗落地以当时留存的落点为据。`});
   return {cards:[card],stats:{qualified:1,facts:rows.length}};
 }
 function settlementStory(world,ref) {

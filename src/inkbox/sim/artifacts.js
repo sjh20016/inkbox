@@ -275,8 +275,10 @@ function takenNames(world) {
 
 // ── 内部小工具 ───────────────────────────────────────────
 
-function pushHistory(a, day, kind, who) {
-  a.history.push([day, kind, who || null]);
+function pushHistory(a, day, kind, who, location = null) {
+  const entry = [day, kind, who || null];
+  if (location) entry.push(location);
+  (a.history ||= []).push(entry);
   if (a.history.length > HISTORY_CAP) a.history.splice(0, a.history.length - HISTORY_CAP);
 }
 
@@ -406,6 +408,11 @@ export function claimGroundArtifact(world, entity, artifactId, rng, kind = 'foun
 
 /** 把一件法宝放回地上（无主） */export function toGround(world, a, x, y) {
   const owner = a.ownerId && world.entities.find(entity => entity.id === a.ownerId);
+  if (a.ownerId > 0) {
+    const location = Number.isFinite(x) && Number.isFinite(y)
+      ? { plane: world.plane || 'mortal', x: Math.floor(x), y: Math.floor(y) } : null;
+    pushHistory(a, world.day, 'lost', owner?.name || a.ownerName, location);
+  }
   // Replace the array so callers dropping a whole inventory can finish iterating it.
   if (owner?.artifacts?.includes(a)) owner.artifacts = owner.artifacts.filter(item => item !== a);
   a.ownerId = 0;

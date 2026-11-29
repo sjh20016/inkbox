@@ -36,7 +36,10 @@ import { personLifeRows } from './personLifeFacts.js';
 import { wanlingById } from '../world/wanlingState.js';
 import { wanlingInspectCard } from './wanlingFacts.js';
 import { readBiyiPairs } from '../world/wanlingRelations.js';
-import { siteHasContent } from '../sim/sites.js';
+import { siteExplorationSnapshot, siteHasContent } from '../sim/sites.js';
+import { wanlingResonanceAt } from '../world/wanlingInfluence.js';
+import { storyRefKey } from '../wanxiang/storyFacts.js';
+import { sectSupplyFacts } from './sectSupplyFacts.js';
 
 /** 检视半径（格）：与凡间 `inspectAt` 的「近处」同量级，玩家点在东西附近即可命中。 */
 export const REALM_INSPECT_RADIUS = 4;
@@ -147,6 +150,11 @@ export function resolvePlaneSubject(world, plane, ref) {
     if (!subject || !Number.isFinite(subject.x) || !Number.isFinite(subject.y)) return null;
     return { kind: 'artifact', plane, x: subject.x, y: subject.y, subject, world };
   }
+  if (ref.kind === 'faction' && plane === 'mortal') {
+    const subject = world.factionById(ref.factionId);
+    return subject && Number.isFinite(subject.capitalX) && Number.isFinite(subject.capitalY)
+      ? { kind: 'faction', plane, x: subject.capitalX, y: subject.capitalY, subject, world } : null;
+  }
   if (plane !== 'mortal' || !['house', 'settlement'].includes(ref.kind)) return null;
   const village = world.villages?.find(v => v && v.id === ref.settlementId);
   if (!village) return null;
@@ -159,6 +167,41 @@ export function resolvePlaneSubject(world, plane, ref) {
   const structType = world.struct[world.idx(x, y)];
   if (!subject || (structType !== STRUCT.HOUSE && structType !== STRUCT.HALL)) return null;
   return { kind: 'house', plane, x, y, subject, village, structType, world };
+}
+
+const siteState = { open: '机缘尚存，等待修士自行赴事', exploring: '已有修士赴事', dormant: '资源耗尽，旧址沉寂' };
+const siteResources = { inheritance: '前人功法', dragonBone: '龙骨', phoenixFeather: '凤羽', godFragment: '神骨碎片', artifact: '无主法宝' };
+const yearAndMonth = day => `第 ${Math.floor(day / 360) + 1} 年 ${Math.floor(day % 360 / 30) + 1} 月`;
+
+function opportunityRows(world, site, rows) {
+  const links = new Map();
+  const snapshot = siteExplorationSnapshot(world, site);
+  if (snapshot) {
+    rows.push(['近况', siteState[snapshot.status]]);
+    const contents = Object.entries(siteResources).filter(([key]) => snapshot.resources[key]).map(([, label]) => label);
+    if (contents.length) rows.push(['可取资源', contents.join('、')]);
+    if (snapshot.explorationRemaining !== null) rows.push(['余下探索机会', String(snapshot.explorationRemaining)]);
+    for (const { status, actor } of snapshot.participants) {
+      rows.push([status === 'travel' ? '正在前往' : '已到达', actor?.name || '人物失考']);
+      if (actor) links.set(storyRefKey(actor), { ref: actor, text: `查看 ${actor.name || '参与者'} 命簿` });
+    }
+    const latest = snapshot.history.slice(-4).reverse();
+    if (latest.length) rows.push(['@section', '探索记录']);
+    for (const { day, actor, text } of latest) {
+      rows.push(['@history', `${yearAndMonth(day)} · ${actor?.name || '身份失考'} · ${text}`]);
+      if (actor) links.set(storyRefKey(actor), { ref: actor, text: `查看 ${actor.name || '参与者'} 命簿` });
+    }
+  } else if (site.kind === 'cave') {
+    rows.push(['近况', siteHasContent(site, world) ? '仍有可探索遗泽' : '资源已尽，旧址沉寂']);
+  }
+  if (Object.hasOwn(site, 'inheritanceManual') && site.inheritanceManual) {
+    rows.push(['传承', `《${site.inheritanceManual}》 · ${site.inheritanceExhausted || site.inheritanceClaimedBy ? '已被取走' : '尚待领取'}`]);
+  }
+  if (site.artifactId && world.artifacts?.some(a => a.id === site.artifactId && !a.ownerId)) {
+    const ref = { kind: 'artifact', plane: world.plane || 'mortal', id: site.artifactId };
+    links.set(storyRefKey(ref), { ref, text: '查看地点所留法宝' });
+  }
+  return [...links.values()];
 }
 
 /** Exact 3D inspection stays read-only, including mortal house and aggregate cards. */
@@ -182,9 +225,12 @@ export function planeSubjectInspectRows(picked, ctx = {}) {
   const s = picked.subject, label = ctx.planeLabel || (picked.plane === 'mortal' ? '凡间' : '');
   const head = `${label} · 格 (${Math.floor(picked.x)}, ${Math.floor(picked.y)})`;
   if (picked.kind === 'ghost') return { ...realmInspectRows(picked, ctx), head };
-  let rows;
+  let rows, links, factionId;
   if(picked.kind==='rift'){
-    rows=[['裂隙',String(s.id)],['通向',s.targetPlane==='upper'?'上界':s.targetPlane==='nether'?'幽冥':String(s.targetPlane||'未知')]];
+    const target = s.targetPlane || 'upper';
+    rows=[['裂隙',String(s.id)],['通向',target==='upper'?'上界':target==='nether'?'幽冥':String(target)]];
+    rows.push(['来路','凡界开视界']);
+    if (target === 'upper') rows.push(['已发生跨界', `越界 ${s.crossed || 0} · 泄出 ${s.leaked || 0}`]);
     if(Number.isFinite(s.age))rows.push(['存续',`${Math.floor(s.age)} 日`]);
     const radius=visibleRift(s)?.radius;if(Number.isFinite(radius))rows.push(['可见半径',radius.toFixed(2)]);
     if(Number.isFinite(s.openedDay))rows.push(['开启日',String(s.openedDay)]);
@@ -193,29 +239,35 @@ export function planeSubjectInspectRows(picked, ctx = {}) {
     if(Number.isFinite(s.x)&&Number.isFinite(s.y)) rows.push(['落点', `（${s.x}，${s.y}）`]);
     if(Number.isFinite(s.age)) rows.push(['存续', `${Math.floor(s.age/360)} 年`]);
     if(Number.isFinite(s.visits)) rows.push(['访问', String(s.visits)]);
-    if (s.kind === 'cave') {
-      rows.push(['近况', !siteHasContent(s, picked.world) ? '资源已尽，旧址沉寂'
-        : s.inheritanceExhausted && s.visits > 0 ? '传承已尽，仍有可探索遗泽' : '仍可探索，尚有机缘']);
-    }
     for(const [field,label] of [['sub','形态'],['omen','异象'],['element','五行'],['reward','机缘'],['note','记述']])
       if(s[field] != null && s[field] !== '') rows.push([label, field==='sub'
         ? SECRET_REALMS.find(kind=>kind.key===s.sub)?.name || String(s.sub)
         : typeof s[field] === 'object' ? JSON.stringify(s[field]) : String(s[field])]);
-    if(Object.hasOwn(s,'inheritanceManual')) {
-      const taken=!!s.inheritanceExhausted||!!s.inheritanceClaimedBy;
-      rows.push(['遗泽', taken ? '已被先至者取走' : '尚待来人取承']);
-      if(taken) {
-        const claimant=picked.world?.entities?.find(entity=>entity.id===s.inheritanceClaimedBy);
-        if(claimant?.name) rows.push(['取承者', claimant.name]);
-      }
-    }
+    links = opportunityRows(picked.world, s, rows);
   } else if (picked.kind === 'leyline') {
     rows = [['灵脉', s.name || `灵脉 ${s.id}`]];
     if(Number.isFinite(s.strength)) rows.push(['强度',s.strength.toFixed(3)]);
     if(Number.isFinite(s.radius)) rows.push(['范围',String(s.radius)]);
     if(s.element) rows.push(['五行',String(s.element)]);
-    if(s.owner != null) rows.push(['归属', factionName(picked.world,s.owner) || String(s.owner)]);
+    if(s.owner != null) rows.push(['归属', factionName(picked.world,s.owner) || (s.owner > 0 ? `宗门 ${s.owner} · 失考` : '无主')]);
     if(s.discovered != null) rows.push(['已发现', s.discovered ? '是' : '否']);
+    if (picked.plane === 'mortal') {
+      const qi = picked.world.qi?.[picked.world.idx(Math.floor(s.x), Math.floor(s.y))];
+      if (Number.isFinite(qi)) rows.push(['脉眼灵气', `${Math.round(qi * 100)}%`]);
+      if (Number.isFinite(s.baseStrength)) rows.push(['原有脉势', s.baseStrength.toFixed(3)]);
+      const owner = picked.world.factionById(s.owner);
+      if (owner?.leylines?.includes(s.id)) {
+        rows.push(['灵石贡献', '计入归属宗门的每日灵石收入']);
+        factionId = owner.id;
+      }
+      if (wanlingResonanceAt(picked.world, s.x, s.y) > 0) rows.push(['生灵作用', '附近帝江正在与灵脉共鸣']);
+    }
+  } else if (picked.kind === 'faction') {
+    const facts = sectSupplyFacts(picked.world, s);
+    rows = [['宗门', s.name], ['在册修士', facts.practitioners], ['归属聚落', s.villages.length],
+      ['掌握灵脉', s.leylines.length], ['库存', `粮草 ${Math.floor(s.resources?.provisions || 0)} · 灵石 ${Math.floor(s.resources?.spiritStone || 0)}`],
+      ['地方供养', facts.ledger], ['后继', facts.succession]];
+    for (const event of (s.history || []).slice(-3).reverse()) rows.push(['@history', `${yearAndMonth(event.day)} · ${event.text}`]);
   } else if (picked.kind === 'artifact') {
     rows = [['名字', s.name || '无名之物']];
     if (s.slot) rows.push(['形制', String(s.slot)]);
@@ -227,7 +279,7 @@ export function planeSubjectInspectRows(picked, ctx = {}) {
     if (!lifeRows.length && Number.isFinite(s.age)) rows.push(['年龄', `${Math.floor(s.age / 360)} 岁`]);
     if (s.dao?.path?.name) rows.push(['道途', s.dao.path.name]);
   }
-  return { head, rows };
+  return { head, rows, ...(links?.length ? { links } : {}), ...(factionId != null ? { factionId } : {}) };
 }
 
 /** 上界人物一行集。`arrivedLog` 里按 id 找他的来路快照（跨档可查、永不悬垂）。 */

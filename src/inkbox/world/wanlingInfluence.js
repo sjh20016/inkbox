@@ -7,7 +7,7 @@ const legacyCache=new WeakMap();
 function legacy(world) {
   if(!world||world.wanling?.enabled===false) return {beasts:[],byId:new Map()};
   const prior=legacyCache.get(world);
-  if(prior?.day===world.day&&prior.entities===world.entities&&prior.length===world.entities?.length
+  if(prior&&prior.day===world.day&&prior.entities===world.entities&&prior.length===world.entities?.length
     &&prior.nextEntityId===world.nextEntityId) return prior;
   const beasts=[],byId=new Map();
   for(const e of world.entities||[]) {

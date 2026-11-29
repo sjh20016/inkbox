@@ -1,6 +1,8 @@
 // Presentation requests use the same preset table and seed parser as the game.
 import { WORLD_PRESETS as GAME_PRESETS } from '../../../core/config.js';
 import { parseSeed, creationOptions } from '../../worldCreation.js';
+import { PLAYABLE_SCENARIOS } from '../../../world/playableScenarios.js';
+export { PLAYABLE_SCENARIOS };
 export const WORLD_PRESETS = Object.freeze(Object.values(GAME_PRESETS).map((item) => ({
   id: item.key, label: item.label.split(' · ')[0], width: item.w, height: item.h,
 })));
@@ -17,8 +19,10 @@ export function makeCreationRequest(form) {
   if (!WORLD_PRESETS.some((item) => item.id === preset)) throw new RangeError("未知天地幅员");
   if (!TERRAIN_PRESETS.some((item) => item.id === terrainPreset)) throw new RangeError("未知地貌预设");
   if (typeof form?.progressive !== "boolean") throw new TypeError("渐开天地必须是布尔值");
+  const scenario = String(form?.scenario ?? 'classic');
+  if (!PLAYABLE_SCENARIOS.some(item => item.id === scenario)) throw new RangeError('未知初始世界');
   const options = creationOptions({ terrainPreset, progressive: form.progressive });
-  return { type: "create-world", options: { preset, seed: parseCreationSeed(form?.seed), ...options } };
+  return { type: "create-world", options: { preset, seed: parseCreationSeed(form?.seed), scenario, ...options } };
 }
 export function safeSlots(slots) {
   return (Array.isArray(slots) ? slots : []).filter((slot) =>

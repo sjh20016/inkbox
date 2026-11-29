@@ -105,9 +105,9 @@
     },
     {
       "path": "src/inkbox/sim/life.js",
-      "sha256": "af7310f10ac73de2f47c49822184bb80c913a866d4854121455daa6f151817f5",
+      "sha256": "9b57f2c379d14573e5383714097892ea7876b15206b3a7cdc8f0715d612575b3",
       "cardId": "life-step",
-      "review": "E-M2 independent read-only review 2026-11-14: explicit begin/end instrumentation only; business call order, parameters, dt, RNG and E1C pass/finally unchanged. Deliberate per-file pin; raw natural and Edge acceptance tracked separately, not inferred from this source review."
+      "review": "UNI review of native attack and nearby enemy selection: two direct relationship reads on real non-sparring hits and an identity check on tagged feud targets. See uni-blood-feud. Existing update instrumentation still applies."
     },
     {
       "path": "src/inkbox/sim/advance.js",
@@ -135,15 +135,15 @@
     },
     {
       "path": "src/inkbox/main.js",
-      "sha256": "9dd43fab7b40567c6923ea79f75a4f051878b147a5726c4670aee3cff2779989",
+      "sha256": "74bfb1783b04f239f33fd680d91dc9cd75ef95c93dfafe40ae3153a20f4fc661",
       "cardId": "main-update",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "UNI review: one click candidate per gesture, bound to its world and discarded on movement/cancel. Object powers use true IDs and skip terrain fallback. Active inspector refresh is limited to the open subject on the existing HUD cadence. Scene setup runs at genesis only."
     },
     {
       "path": "src/inkbox/sim/sites.js",
-      "sha256": "c4babcbc558d05bed84d0423c09103b90d2b32d96253d6f41116bac73f35ad4e",
-      "cardId": "site-lifecycle",
-      "review": "S-only formal-point metrics reviewed; arrival attempts may include repeated study attempts, not unique arrivals; site rules unchanged."
+      "sha256": "7ae397d84cd9e1308d7c15998a1cb70dd86d9afa07bf85d1dc03cdc3065f7b41",
+      "cardId": "uni-player-opportunity",
+      "review": "UNI review: generation and old points retain legacy rules. Player points share existing encounter cadence and routing, have capped stock, visits and outcome history and use explicit stable person references."
     },
     {
       "path": "src/inkbox/wanxiang/damage.js",
@@ -189,9 +189,9 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyWorld.js",
-      "sha256": "1b92812cfa920f4f75daa0ad5046ddaa53aadae421c4134c410da322b2868b01",
+      "sha256": "cd2afca55264fefc1793d0388f2432cf413e49e2e5c460a95fd58f127b605fd4",
       "cardId": "story-world",
-      "review": "Independent E-INT story cost/purity review completed 2026-11-11 before deliberate pin. Story projection runs only on explicit reader actions; manual whole-world O(P^2 + A*P) export is admitted query-time debt, not a simulation/frame cost or performance promotion."
+      "review": "UNI review: only bounded retained artifact rows consume exact saved loss location. Existing explicit story query and legacy history limits apply."
     },
     {
       "path": "src/inkbox/wanxiang/storySelection.js",
@@ -279,9 +279,9 @@
     },
     {
       "path": "src/inkbox/render3d/Render3DAdapter.js",
-      "sha256": "0767d211d0f58abcad6ef08017f72ac96df1437f8a54c33a14c07b92edb4bfa6",
+      "sha256": "da39d8a9e148fb7d86b866e3842db8060e55cfa837112ce90e358955332a5b10",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "UNI review: a captured click queues one picked subject, requires a matching release within the drag threshold, and submits through the existing synchronous bridge. Cancellation drops the candidate."
     },
     {
       "path": "src/inkbox/g1/sandboxRuntime.js",
@@ -291,15 +291,15 @@
     },
     {
       "path": "src/inkbox/ui/journalPanel.js",
-      "sha256": "768e96a0a71436d074e7cc57ee90c6f60676ecb2ac807357befe39b52d9fed80",
+      "sha256": "3b0cca60ae9d183987c412463824c1f9924b1bc3857fbe39c7221bbdf6d47522",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "UNI review: merge two bounded receipt lists on existing open-panel cadence, read follow-up for expanded receipts, and resolve click targets by immutable references instead of a changing list offset."
     },
     {
       "path": "src/inkbox/ui/observeEchoPanel.js",
-      "sha256": "19395a499a221ea7ca2572831f04b4e1a7f3dbb11775c5c1353e942606ba2122",
+      "sha256": "42191688c4b48042c84fd8d5f63572d6b925a8ac522c3905d65c5b6e7b5a03ce",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "UNI review: only the inspector signature invalidation follows the broadened live inspector API; no new work in the observation loop."
     },
     {
       "path": "src/inkbox/ui/railPanels.js",
@@ -312,9 +312,91 @@
       "sha256": "6c7d9eb59c13ab775631e89ec754ac46e04daae3547248ed8661d93801ea1c3e",
       "cardId": "e2ra2-committed-boundary",
       "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+    },
+    {
+      "path": "src/inkbox/wanxiang/encounters.js",
+      "sha256": "1a14c0c2cc4bb8633faf43c6ef95d3f8fbeb059ede3ce7bf00c20fd3a5bb72f9",
+      "cardId": "uni-player-opportunity",
+      "review": "UNI independent review: existing admission and travel consumers with finite new stock. Player-only identity checks, arrivals and terminal facts."
+    },
+    {
+      "path": "src/inkbox/sim/relations.js",
+      "sha256": "4d9b5ba944195c87181d4031e6a1d2739040b656f3a0d36e64a9e5b3d182cecb",
+      "cardId": "uni-blood-feud",
+      "review": "UNI independent review found eviction of a narrative record could mask a live feud. Follow-up stores life anchors and the last engagement year on the relation itself and keeps nearby lookup direct."
+    },
+    {
+      "path": "src/inkbox/sim/artifacts.js",
+      "sha256": "b9ce9b1641663ee1684a32fab370ae8f751a7688ab31dd82cffe3e1ae4c061ef",
+      "cardId": "uni-artifact-loss",
+      "review": "UNI review: a real transition out of ownership adds one bounded history row. It reuses canonical drop and avoids a new search or ownership path."
+    },
+    {
+      "path": "src/inkbox/sim/divine.js",
+      "sha256": "ff560c96899d92a2405336fd886b4d7b9b66a1c3d32dd3239a16ee04ea859b0b",
+      "cardId": "uni-object-powers",
+      "review": "UNI review: strength clamped on an authoritative accessible vein; derived qi and marker publication are local to the edit."
+    },
+    {
+      "path": "src/inkbox/sim/journal.js",
+      "sha256": "ecc82579acc611982672b9a1c7f2cad1a6344dbdd7ac0be79cc42db4eac5febf",
+      "cardId": "uni-object-powers",
+      "review": "UNI review: validate stable ID and typed receipt, separate bounded optional legacy-compatible section, retain existing synchronous History commit."
     }
   ],
   "cards": [
+    {
+      "id": "uni-player-opportunity",
+      "consumerAndFactSource": "Player-created sites use the existing site stock, opportunity decision, route, movement and enterSite consumers. The outcome is recorded only after a real decision or arrival.",
+      "settlementObjects": "Up to eight stocked new player sites, shared cap of three open encounters with natural caves, up to three participants per encounter, 24 local history rows per player site.",
+      "timePrecision": "Existing 30-day selection and synchronous travel; bounded history on outcome or terminal cancellation; snapshot for one visible or expanded site.",
+      "worstCaseCost": "At most eight additional stocked sites enter the pre-existing O(P) selection loop per 30-day decision period; range below 24, existing route length/corner caps. Existing site lifecycle scan remains. Selected-site reads use one encounter and at most its participants and retained history.",
+      "queryMethod": "Canonical site ID, existing transit geography cache and participant ID plus incarnation and possession identity.",
+      "rngContract": "No additional draws from observation or failed stock limits. Successful exploration uses existing wanxiang-encounters stream and reward rules.",
+      "cacheInvalidation": "Existing cached land routes recheck geography version. UI reads the completed committed world.",
+      "dataLifetime": "Optional fields in existing v11 site and encounter records. Older sites keep legacy behavior. Site expiry drops local evidence and revisits degrade to the placement fact.",
+      "failureAndExit": "Unreachable, hurt, unwilling, dead, replaced, in transit or expired participants do not gain a reward; exhausted sites go dormant.",
+      "testEvidence": "inkbox-uni-c-sites and WX-B/C cover real routing, exhaustion, repeat study, legacy rules and v11 restoration; formal Edge acceptance is recorded separately."
+    },
+    {
+      "id": "uni-blood-feud",
+      "consumerAndFactSource": "Fatal Life.attack records the killer; onDeathRelations recognizes pre-existing parent/child or close bonds, then the normal short-range enemy consumer reads the tagged directional relation.",
+      "settlementObjects": "Real involved people and their existing relations and bounded personal logs.",
+      "timePrecision": "Combat death for formation, real nearby hit for engagement, at most one follow-up per pair and year, confirmed death for closure.",
+      "worstCaseCost": "One O(P) relation scan on combat death plus existing death cleanup; per hit two direct relationship reads, identity checks only for tagged hostile bonds, bounded life-event insertion when the year first changes.",
+      "queryMethod": "Existing relationship map keyed by person ID, augmented by both incarnations and current possession anchors.",
+      "rngContract": "No new draws to observe or record a feud. Native fights use their existing streams.",
+      "cacheInvalidation": "No cache. Formal relationship changes and identity checks govern expiration.",
+      "dataLifetime": "An optional, bounded tail within a v11 relation tuple. Death clears the relation. Narrative projections may be evicted independently.",
+      "failureAndExit": "No known live killer, invalid or changed identity, noncombat death, or a conflicting non-hostile bond cannot authorize a new feud.",
+      "testEvidence": "inkbox-uni-b1-feud tests real attack, death sweep, near-combat selection and v11 persistence."
+    },
+    {
+      "id": "uni-artifact-loss",
+      "consumerAndFactSource": "The canonical toGround transition of a held artifact records its release and exact location in the existing history.",
+      "settlementObjects": "One dropped or replaced item and its existing ten-row history.",
+      "timePrecision": "Confirmed ownership transition; read only on request in the existing story reader.",
+      "worstCaseCost": "One bounded row allocation; no extra entity scan beyond canonical owner lookup.",
+      "queryMethod": "Same artifact ID and its retained history.",
+      "rngContract": "No draw; normal acquisition and decay continue.",
+      "cacheInvalidation": "No new cache.",
+      "dataLifetime": "Ten rows with an optional location on new losses; location stays historical if the artifact moves.",
+      "failureAndExit": "Legacy or pruned records show only available proof; old owner names do not resolve people.",
+      "testEvidence": "WX-S1.1 covers real drop then claim, legacy omission, future and pruned sources."
+    },
+    {
+      "id": "uni-object-powers",
+      "consumerAndFactSource": "Player click invokes actual divine mutation and queues one typed E2-Lite receipt upon successful History commit.",
+      "settlementObjects": "One leyline or site and qi cells within the vein radius. Separate optional receipt section holds at most 32 records.",
+      "timePrecision": "One completed release; detailed follow-up on expanded player panel only.",
+      "worstCaseCost": "Player vein edit checks at most 24 normal lines and recalculates local qi with existing qiAt. Site and journal observations resolve exact IDs, using existing bounded outcomes.",
+      "queryMethod": "Current marker ID or a short local positional hit followed by exact ID lookup and world checks.",
+      "rngContract": "Existing place draws are retained. Adjustments, invalid targets and reading have no new RNG draws.",
+      "cacheInvalidation": "Recompute derived qi and publish marker/object change on the committed boundary. Transit terrain remains valid.",
+      "dataLifetime": "The vein stores one optional original-strength value. Journal section is versioned within v11. Older players still load the original receipt list.",
+      "failureAndExit": "Invalid or already clamped action commits no receipt, disappeared targets degrade to original coordinates and direct facts.",
+      "testEvidence": "inkbox-v01-powers covers strength, real sect income, Dijiang, legacy receipt separation and invalid blocks."
+    },
     {
       "id": "em2-wall-instrumentation",
       "consumerAndFactSource": "Optional monotonic wall timing of existing synchronous calls; no authority facts produced.",

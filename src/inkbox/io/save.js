@@ -366,7 +366,8 @@ export function serializeWorld(world, meta = {}, options = {}) {
       e.forbidden || null,
       e._lastOmen ? (e._lastOmen.key || null) : null,
       // 关系网：只存 [对方 id, 类型, 分值]，读档时按 id 重新连
-      e.relations ? Array.from(e.relations.entries()).map(([id, r]) => [id, r.type, r.score]) : [],
+      e.relations ? Array.from(e.relations.entries()).map(([id, r]) => r.bloodFeud
+        ? [id, r.type, r.score, { ...r.bloodFeud }] : [id, r.type, r.score]) : [],
       // ── 转世（v3 新增）──────────────────────────────────
       // 这三列一个都不能少：
       //   · `soulId` 是「这一世由哪个神魂转来」，测试靠它断言同一个神魂不会转世两次；
@@ -1383,8 +1384,15 @@ function restoreWorldState(world, data, recomputeQiLayer = recomputeQi) {
       const e = world.entities[i];
       const map = new Map();
       for (let k = 0; k < rel.length; k += 1) {
-        const [otherId, type, score] = rel[k];
-        map.set(otherId, { type, score, since: 0 });
+        const [otherId, type, score, feud] = rel[k];
+        const bond = { type, score, since: 0 };
+        if (type === 'enmity' && typeof feud?.self === 'string' && feud.self.length <= 96
+          && typeof feud.other === 'string' && feud.other.length <= 96
+          && Number.isSafeInteger(feud.victimId) && feud.victimId > 0
+          && Number.isSafeInteger(feud.lastYear) && feud.lastYear >= -1) {
+          bond.bloodFeud = { self: feud.self, other: feud.other, victimId: feud.victimId, lastYear: feud.lastYear };
+        }
+        map.set(otherId, bond);
       }
       e.relations = map;
     }

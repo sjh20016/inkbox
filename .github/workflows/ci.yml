@@ -151,6 +151,9 @@ jobs:
       - name: E2-Lite 落笔回执、只读行愿与事务存档
         run: npm run test:e2-lite
 
+      - name: 万象归一 V0.1 真实灵脉、赴事、血仇与创世场景
+        run: node scripts/inkbox-v01-powers.mjs && node scripts/inkbox-uni-c-sites.mjs && node scripts/inkbox-uni-b1-feud.mjs
+
       - name: W0.1 真实物种、山林生态、道途活动与存档
         run: npm run test:w01
       - name: T0 地理通达、真实行程、货物守恒与存档

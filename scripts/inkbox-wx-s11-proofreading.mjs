@@ -103,6 +103,11 @@ artifact=worldObjectStoryCandidates(artifactWorld([[1,'forged','匠人'],[2,'fou
 {
   const w=new World(32,32,73101);w.day=30;const owner={id:1,name:'原主',sp:'cultivator',level:8,hp:100,x:4,y:4,artifacts:[],relations:new Map()},taker={...owner,id:2,name:'拾得者',artifacts:[]};w.entities.push(owner,taker);
   const a=forgeArtifact(w,owner,()=>.6,{slot:'武器'});assert(a);toGround(w,a,4,4);w.day=60;assert(claimGroundArtifact(w,taker,a.id,()=>.6));
-  const card=worldObjectStoryCandidates(w,{kind:'artifact',plane:'mortal',id:a.id}).cards[0];assert.equal(card.outcome,'transfers-attested','actual ground then claim without lost never claims loss and recovery');
+  const ref={kind:'artifact',plane:'mortal',id:a.id};
+  const card=worldObjectStoryCandidates(w,ref).cards[0];
+  assert.equal(card.outcome,'loss-and-recovery-attested');
+  assert(card.evidence.some(row=>row.type==='lost'&&row.day===30&&row.text.includes('凡界 (4, 4)')&&row.text.includes('原主')));
+  a.history=a.history.filter(row=>row[1]!=='lost');
+  assert.equal(worldObjectStoryCandidates(w,ref).cards[0].outcome,'transfers-attested','legacy history without lost never claims loss and recovery');
 }
 console.log('WX-S1.1 controlled proofreading: bounded causal selection, terminal facts, same-day proof, purity and text-only evidence UI passed');
