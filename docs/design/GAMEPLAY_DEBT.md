@@ -1,5 +1,7 @@
 # 万象归一 V0.1 剩余开发债务
 
+天道归位 V0.2 的续接裁决、浏览器缺陷和历史候选范围见 [V0.2 缺陷与边界](../development/v02/V02_REMAINING_DEBT.md)。
+
 | 条目 | 当前证据与裁决 |
 | --- | --- |
 | #77 产品合流 | 继续依赖冻结 `3772bea`。该 PR 的 Fast/Heavy 已通过，Browser Smoke 跳过。完整准入以 #77 的真实浏览器、性能与分叉裁决为据。[#77](https://github.com/sjh20016/inkbox/pull/77) · [冻结树 CI](https://github.com/sjh20016/inkbox/actions/runs/45298902240) |
