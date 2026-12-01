@@ -60,7 +60,13 @@ try{
     await click('#inkCombatFx');await click('[aria-controls="r1Settings"]');return{before,after};
   });
   await check('Normal AI mercy produces real healing deadline and retained duel history',async()=>{
-    const actual=await page(`const k=window.inkbox,e=window.__g22Target;e.hp=1;e.restUntil=k.world.day;k.advanceDays(.1);k.update(0);k.g1.refresh();k.combatObservation.refresh();return{day:k.world.day,hp:e.hp,maxHp:e.maxHp,restUntil:e.restUntil,health:k.g1.current()?.health,duel:(e.log||[]).filter(row=>row.kind==='duel'),card:document.querySelector('#inkPersonDetail').textContent};`);
+    await release();
+    await page(`inkbox.newWorld('small',673231);inkbox.setSpeed(0);return true;`);
+    const fixture=await page(combatFixtureExpression({count:2}));
+    const actual=await page(`const k=inkbox,e=k.world.entities.find(actor=>actor.id===${fixture.actors[1].id});
+      e.hp=1;k.advanceDays(.2);k.update(0);k.g1.open('mortal:'+e.id);k.combatObservation.refresh();
+      return {day:k.world.day,hp:e.hp,maxHp:e.maxHp,restUntil:e.restUntil,health:k.g1.current()?.health,
+        duel:e.log.filter(row=>row.kind==='duel'),card:document.querySelector('#inkPersonDetail').textContent};`);
     assert(actual.hp>0);assert(actual.restUntil>actual.day);assert.equal(actual.health.state,'recovering');assert.equal(actual.health.restRemaining,actual.restUntil-actual.day);assert(actual.duel.length>0);assert(actual.card.includes('养伤中'));actual.screenshot=await shot('canvas-recovering');return actual;
   });
   await check('Renderer switch preserves observation runtime and formal selected identity',async()=>{

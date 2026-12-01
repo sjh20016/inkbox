@@ -353,8 +353,8 @@ try {
       window.__g1ToggleKey=k.g1.current().identity.key;return true;`);
     await clickControl('#inkRender3DTools [data-action="toggle"]');
     assert(await page(`return !window.inkbox.render3d.active&&window.inkbox.g1.current().identity.key===window.__g1ToggleKey;`));
-    await clickControl('#inkRender3DTools [data-action="toggle"]');
-    assert(await page(`return window.inkbox.render3d.active&&window.inkbox.g1.current().identity.key===window.__g1ToggleKey;`));
+    await clickControl('#r1CanvasView button[title^="进入立体沙盘"]');
+    assert(await browser.waitFor(`return window.inkbox.render3d.active&&window.inkbox.g1.current().identity.key===window.__g1ToggleKey;`));
     return {...result,actualFileInput:true,rendererToggles:2};
   });
   report.runtimeErrors = browser.errors();

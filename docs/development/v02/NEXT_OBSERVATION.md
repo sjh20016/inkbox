@@ -49,6 +49,7 @@ Edge 158 以 `28ef7ad` 和 `c0bb6ce` 为来源，闭栏窗口使用同样的导�
 - `npm run test:g1`、`npm run test:v02`、`npm run test:g8`、`npm run test:t0` 和 `npm run test:wanxiang:s1` 覆盖人物身份、天宪回执、原物位面、旧档和运粮。装包使用 `npm run build`，包内容用 `npm run test:package` 检查。
 - 百年自然 v11 档经正式导入分叉续跑 60 年。逐步三界事件和各年的完整快照均一致。
 - `node scripts/inkbox-v02-playtest.mjs` 使用独立 Edge 会话。四种视口依次为 1366×900、960×800、680×720 和 390×844，各运行 Canvas 与 Three。检查从近讯打开同一条手札、到本地人物、返回原按钮及滚动位置，并验证落笔和取消。桌面另测地图短右键返回原施法处链接，以及右键拖动时保留当前详情。
+- G1、G2.2 和 WX-S1 的 Edge 复测覆盖重叠人物选择、幽冥拾取、敕令、短时交战近讯、养伤、原物旧闻和正式存读档。重叠人物选择按原身份与位面核对，返回时恢复所选人物和按钮焦点。
 - `node scripts/inkbox-v02-world-runs.mjs law` 生成两宗争脉的 10 年与 30 年 v11 档，`passive` 生成江沧云所在的百年档。将 `INKBOX_OBSERVATION_SAMPLES` 指向这些存档的目录，可运行 `node scripts/inkbox-v02-playtest.mjs natural-observation`。设置 `INKBOX_OBSERVATION_RECORD=1` 可保留两段 WebM。
 
 长时广境资源曲线、多种子上界人口、GPU 执行毫秒和独立 Worker 权威原型仍按各自专项验收。幽冥阅读沿用已有可靠魂路，地形改造后置。

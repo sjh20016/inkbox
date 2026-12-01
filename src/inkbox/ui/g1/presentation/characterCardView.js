@@ -306,8 +306,10 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
     put(realm, readable(info.realm, "境界未载"));
     if (compact) {
       put(realm, [info.realm,next?.location].filter(Boolean).join(' · '));
-      const current = [info.affiliation, info.ageText, next?.health?.hpText,
-        next?.health?.state === 'recovering' ? next.health.restText : null].filter(Boolean);
+      const health = next?.health;
+      const hp = Number.isFinite(health?.hp) && Number.isFinite(health.maxHp) ? `气血 ${health.hpText}` : health?.hpText;
+      const current = [info.affiliation, info.ageText, hp,
+        health?.state === 'recovering' ? health.restText : null].filter(Boolean);
       put(summary, current.join(' · '));
       const latest = next?.latest;
       const turn = latest ? `第 ${Math.floor(latest.day)} 日 · ${latest.text}` : '暂无保留记录';
