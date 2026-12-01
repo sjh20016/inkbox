@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {emptyProfile} from '../src/inkbox/wanxiang/profile.js';
-import {readEffects} from '../src/inkbox/wanxiang/effects.js';
+import {readEffects,readPerception} from '../src/inkbox/wanxiang/effects.js';
+import {CATALOG} from '../src/inkbox/wanxiang/catalog.js';
 import {chooseSkillAction,combatState,equipSkills} from '../src/inkbox/wanxiang/skills.js';
 const actor=id=>({id,hp:100,maxHp:100,level:10,x:0,y:0,plane:0,techniques:[],wanxiang:emptyProfile()});
 const a=actor(1),b=actor(2);a.wanxiang.hexagram={id:'hex_34'};
@@ -34,3 +35,35 @@ for(const [skill,cost,hp] of [['strike',5,100],['renew',8,20],['spell',10,100]])
  assert.ok(Math.abs(execute(true)-cost)<1e-10,`hex60 ${skill} dormant full mana`);
 }
 console.log('WX-C hex60: spell, physical strike and healing renew all pay 96% equipped skill mana; dormant pays full cost');
+
+const seeker = actor(31), mentor = actor(32);
+const world = {plane:'mortal',day:10,entities:[seeker,mentor]};
+seeker.relations = new Map([[mentor.id,{type:'mentor'}]]);
+function checkPerception(entity, context) {
+ const {perception,detectRadius} = readEffects(entity,context,'perception');
+ assert.deepEqual(readPerception(entity,context),{perception,detectRadius});
+}
+checkPerception(null,{world});
+const catalogEntries = Object.values(CATALOG).flat().filter(row =>
+ [row.effects,...(row.conditionalEffects || []).map(rule => rule.effects)].some(effects =>
+  ['perception','detectRadius','detect_radius'].some(key => Number.isFinite(effects?.[key]))));
+assert(catalogEntries.length > 0);
+for (const row of catalogEntries) {
+ const entry={id:row.id,expiresDay:11};
+ seeker.wanxiang.traits=[entry];
+ checkPerception(seeker,{world,target:mentor});
+ seeker.hp=29; mentor.x=9;
+ checkPerception(seeker,{world,target:mentor,paidAid:true,paidStudy:true});
+ seeker.hp=30; mentor.x=8; seeker.wanxiang.attributes.perception=100;
+ checkPerception(seeker,{world,target:mentor,paidAid:false,paidStudy:false});
+ entry.dormant=true;
+ checkPerception(seeker,{world});
+ entry.dormant=false;
+ checkPerception(seeker,{world,day:11});
+ seeker.wanxiang.permanent.perception=-100;
+ checkPerception(seeker,{world});
+ seeker.wanxiang.attributes.perception=50;
+ seeker.wanxiang.permanent.perception=0;
+ seeker.hp=100; mentor.x=0;
+}
+console.log('Perception projection: same axes as the full reader at every catalog entry, condition and expiry boundary');

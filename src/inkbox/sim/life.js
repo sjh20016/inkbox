@@ -3,7 +3,7 @@ import { emitCommittedFact } from '../wanxiang/experiences.js';
 import { reduceIncomingDamage, postCombatHit } from '../wanxiang/damage.js';
 import { stepLegendTravel } from '../wanxiang/legend.js';
 import { initializeBornProfile } from '../wanxiang/runtime.js';
-import { readEffects } from '../wanxiang/effects.js';
+import { readEffects, readPerception } from '../wanxiang/effects.js';
 import { stepEncounterTravel } from '../wanxiang/encounters.js';
 import { enterSite } from './sites.js';
 import { nearestSeekSite } from './siteSearch.js';
@@ -1221,7 +1221,7 @@ export class Life {
   }
 
   findEnemy(e, radius) {
-    const perception=readEffects(e,{day:this.world.day,world:this.world},'perception');
+    const perception=readPerception(e,{day:this.world.day,world:this.world});
     radius = radius*perception.perception+(perception.detectRadius||0);
     // ── 养伤：不出战，也不逃 ──────────────────────────────
     // 「败退」的兑现方式。**必须放在本函数内部、而不是调用点**：

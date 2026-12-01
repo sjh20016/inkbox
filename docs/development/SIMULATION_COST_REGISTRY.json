@@ -129,9 +129,9 @@
     },
     {
       "path": "src/inkbox/sim/life.js",
-      "sha256": "e52cbd8b1b17c3b6db53777291d563e314d444da9bd1df88e43a44ad98fd7bed",
+      "sha256": "68d2303a1e0124082c2226efc9f097398152b7cc22e24fa9c7125755cd2dbb17",
       "cardId": "life-step",
-      "review": "Keep the existing grid and first match. Reject candidates outside the unchanged beast combat radius before the pure hostility query in both directions. No changes to combat, recovery or RNG. Boundary and live calming checks in inkbox-g22-runtime.mjs."
+      "review": "Keep the existing grid and first match. Reject candidates outside the unchanged beast combat radius before the pure hostility query in both directions. Read the same perception and detection axes from catalog projections. No changes to combat, recovery or RNG. Boundary and live calming checks in inkbox-g22-runtime.mjs."
     },
     {
       "path": "src/inkbox/sim/advance.js",
@@ -153,9 +153,9 @@
     },
     {
       "path": "src/inkbox/wanxiang/effects.js",
-      "sha256": "40dffe472cdd344ae64718e63a8c0496c2711b005c2612765cbe06915ffb4c54",
+      "sha256": "c8ea06eb839b68c283509c597f63881a5d318fc0f7a7a67db8ff0498e7385d4d",
       "cardId": "read-effects",
-      "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change."
+      "review": "Precompile the immutable perception and detectRadius terms. During each query retain entry order, active and expiry rules, live conditions, experience effects and clamps. The single native consumer is Life.findEnemy. Two-axis comparisons in inkbox-wx-c-effects.mjs and per-step world/RNG equality on the archived 100- and 400-year checkpoints."
     },
     {
       "path": "src/inkbox/main.js",
