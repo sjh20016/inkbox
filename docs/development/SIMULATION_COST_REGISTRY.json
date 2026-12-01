@@ -309,7 +309,7 @@
     },
     {
       "path": "src/inkbox/g1/sandboxRuntime.js",
-      "sha256": "dfc5e8cc8de1d74b9322959937f1635e88a92c5c44f524537779046c0b4fdc03",
+      "sha256": "a1d7d67de6beec9f266a22fb070e0280f44906676594c80c526f4f278f33dbe5",
       "cardId": "e2ra2-committed-boundary",
       "review": "The selected identity still reads and commands through the committed-world boundary. HUD paints a compact snapshot; biography and archives read only on the active surface. Return uses the same selection token."
     },
@@ -327,7 +327,7 @@
     },
     {
       "path": "src/inkbox/ui/railPanels.js",
-      "sha256": "4499e961247077460afb817a178d5a4e4f6a3c7ed93ae861b8ca5ecd8fbcd3f0",
+      "sha256": "2f2625006758f06ae605f62c8de222183ec916a85189b0093c8223368a83bf7c",
       "cardId": "e2ra2-committed-boundary",
       "review": "The G1 card and recent list keep the verified selection. Watched people retain the existing cap and source, display one latest turn and reject a reused body. Publication and cadence stay in their existing owners."
     },

@@ -361,7 +361,7 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
         const {plane,ref} = previous.detail;
         if (ref.kind === 'cell') sandbox.inspectPlaneAt?.(plane,ref.x,ref.y);
         else sandbox.inspectPlaneSubject?.(plane,ref);
-      }
+      } else if (previous.detail?.kind === 'choices') previous.detail.restore();
       selectVolume(previous.volume);
       right.scrollTop = previous.scroll;
       restoreFocus(previous);
@@ -403,6 +403,14 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
       selectVolume('place');
       if (!restoring) right.scrollTop = 0;
     },
+    showChoices(restore) {
+      syncObservationWorld();
+      clearDetail();
+      takeOrigin();
+      detail = {kind:'choices',restore};
+      selectVolume('place');
+      if (!restoring) right.scrollTop = 0;
+    },
     openJournal(openRow) {
       syncObservationWorld();
       if (activeVolume !== 'journal') takeOrigin();
@@ -416,7 +424,8 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
     if (!event.target.closest('button,summary,[data-watch],[data-dead],[data-recent],[data-live]') || origin || restoring) return;
     const location = capture(event.target);
     origin = location;
-    queueMicrotask(() => { if (origin === location) origin = null; });
+    // An actual browser click may run microtasks between capture and the target handler.
+    win.setTimeout(() => { if (origin === location) origin = null; }, 0);
   },true);
   const mainStage = doc.querySelector('.stage'), lawJournal = $('inkJournal');
   const heaven = lawJournal && mainStage ? createHeavenControls(sandbox,{app,stage:mainStage,shelf:news,journal:lawJournal,doc}) : null;

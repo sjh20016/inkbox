@@ -115,6 +115,14 @@ export function inspectPlaneSubjectPanel(sandbox, planeId, ref, {refresh = false
   });
   for (const button of panel.querySelectorAll('[data-inspect-related]')) button.addEventListener('click', () => {
     if (button.isConnected && world === (planeId === 'mortal' ? sandbox.world : sandbox.world?.[planeId])) {
+      if (picked?.kind === 'artifact' && picked.holder) {
+        const original = resolvePlaneSubject(world,planeId,ref);
+        if (original?.holder !== picked.holder) {
+          sandbox.notify?.('原物去向已有变化，已更新检视。');
+          sandbox.inspectPlaneSubject?.(planeId,ref,{refresh:true});
+          return;
+        }
+      }
       navigateStoryRef(sandbox, card.links[Number(button.dataset.inspectRelated)].ref);
     }
   });

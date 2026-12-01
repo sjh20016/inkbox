@@ -219,6 +219,7 @@ const FILES = [
   'docs/development/v02/V02_PLAYTEST.md',
   'docs/development/v02/V02_REMAINING_DEBT.md',
   'docs/development/v02/V02_DELIVERY.md',
+  'docs/development/v02/NEXT_OBSERVATION.md',
   '版权说明.md',
   'package.json',
   'package-lock.json',

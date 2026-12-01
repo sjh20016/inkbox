@@ -629,10 +629,11 @@ export function showPersonCardPanel(sb, model, onAction, { revision, onMingpu } 
   panel.classList.add('on');
   if (selected) sb.observationNavigation?.showPerson(state.view);
 }
-export function showCharacterChoicesPanel(sb, candidates, choose) {
+export function showCharacterChoicesPanel(sb, candidates, choose, selected = 0) {
   if (!legacyPanelReady(sb)) return;
   const panel = $('inkInspect');
   if (!panel) return;
+  sb.observationNavigation?.showChoices(() => showCharacterChoicesPanel(sb,candidates,choose,selected));
   const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
   panel.dataset.plane = candidates[0].plane;
   panel.innerHTML = '<div class="inspect-head">此处有 ' + candidates.length + ' 位人物'
@@ -642,12 +643,16 @@ export function showCharacterChoicesPanel(sb, candidates, choose) {
       + ' · #' + candidate.id + '</option>').join('') + '</select>'
     + '<button class="btn" id="inkG1OpenCandidate" style="margin:0 10px 10px">查看此人</button>';
   panel.classList.add('on');
+  const select = $('inkG1Candidates');
+  select.value = String(selected);
+  select.addEventListener('change', () => { selected = Number(select.value); });
   $('inkInspectClose').addEventListener('click', () => {
     if (!sb.observationNavigation?.back()) panel.classList.remove('on');
   });
   $('inkG1OpenCandidate').addEventListener('click', () => {
-    if (!legacyPanelReady(sb)) return;
-    if (choose(candidates[Number($('inkG1Candidates').value)]).ok) panel.classList.remove('on');
+    if (!select.isConnected || !legacyPanelReady(sb)) return;
+    selected = Number(select.value);
+    if (choose(candidates[selected]).ok) panel.classList.remove('on');
   });
 }
 

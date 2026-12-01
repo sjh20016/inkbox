@@ -8,6 +8,7 @@ import { canAccess } from '../core/mapAccess.js';
 import { UnitsLayer } from '../render/unitsLayer.js';
 import { spawnFocusPulse } from '../render/overlayLayer.js';
 import { navigateStoryRef } from '../ui/storyNavigation.js';
+import { personRef } from '../wanxiang/storyFacts.js';
 
 // Candidates retain source references: delayed choices cannot target a replacement.
 export function canvasCharacterCandidates(sb, sx, sy, plane = 'mortal', radius = 19) {
@@ -26,7 +27,7 @@ export function canvasCharacterCandidates(sb, sx, sy, plane = 'mortal', radius =
     const [x, y] = UnitsLayer.project(sb.camera, entity.x, entity.y, world.height[index] || 0);
     const distance = Math.hypot(x - sx, y - sy);
     if (distance <= radius) candidates.push({ key: plane + ':' + entity.id, id: entity.id, plane,
-      name: entity.name || '无名', distance, entity, world: sb.world });
+      name: entity.name || '无名', distance, entity, world: sb.world, identity: personRef(plane,entity) });
   }
   return candidates.sort((a, b) => a.distance - b.distance || a.id - b.id);
 }
@@ -115,7 +116,10 @@ export function createSandboxCharacterRuntime(sb, views = {}) {
     if (!legacyReady(sb)) return busyResult();
     if (!candidate) return { ok: false, reason: 'invalid-candidate' };
     const now = resolveCharacter(sb.world, candidate.key);
-    if (candidate.world !== sb.world || now?.entity !== candidate.entity) {
+    const identity = now.entity && personRef(now.plane,now.entity);
+    const changed = candidate.identity && (identity?.incarnation !== candidate.identity.incarnation
+      || identity?.identitySince !== candidate.identity.identitySince);
+    if (candidate.world !== sb.world || now.entity !== candidate.entity || changed) {
       sb.notify?.('人物选择已失效', 2600); return { ok: false, reason: 'stale-selection' };
     }
     // Entity picks use floor in the formal Three PlanePicker; share its cell identity.

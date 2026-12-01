@@ -29,9 +29,12 @@ const visible = selector => page(`const e=document.querySelector(${JSON.stringif
 async function click(selector) {
   const point = await page(`const e=document.querySelector(${JSON.stringify(selector)});
     if(!e?.getClientRects().length||e.disabled)throw Error('Unavailable: '+${JSON.stringify(selector)});
+    function aim(){const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
+      return {x,y,covered:!e.contains(hit),target:hit?.outerHTML.slice(0,160)};}
     e.scrollIntoView({block:'nearest'});await new Promise(requestAnimationFrame);
-    const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,hit=document.elementFromPoint(x,y);
-    return {x,y,covered:!e.contains(hit),target:hit?.outerHTML.slice(0,160)};`);
+    const point=aim();
+    if(point.covered&&e.closest('.rail.right')){e.scrollIntoView({block:'center'});await new Promise(requestAnimationFrame);return aim();}
+    return point;`);
   assert(!point.covered, `${selector} covered by ${point.target}`);
   await browser.click(point.x, point.y);
 }
@@ -209,6 +212,27 @@ async function playObservation(law) {
     assert(returned.open);
     assert(Math.abs(returned.scroll-start.scroll)<=6, 'return restores the scroll position of the law entry');
     pass('手札到本地人物，再回到原来的按钮和滚动',returned);
+  }
+  if (run.width === 1366 && await visible(currentLaw+' [data-law-locate]')) {
+    await click(currentLaw+' [data-law-locate]');
+    assert(await page('return inkbox.observationNavigation.keepsSource("journal");'),
+      'the place retains its journal source after a native button click');
+    const point=await page(`const canvas=inkbox.render3d?.active?inkbox.render3d.canvas:inkbox.canvas;
+      const rect=canvas.getBoundingClientRect(),x=rect.left+rect.width*.45,y=rect.top+rect.height*.4;
+      return {x,y,clear:document.elementFromPoint(x,y)===canvas};`);
+    assert(point.clear,'the map remains reachable beside the desktop shelf');
+    await browser.mouseDown(point.x,point.y,'right');
+    const cameraX = await page('return inkbox.camera.x;');
+    await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:point.x+24,y:point.y,buttons:2});
+    await browser.mouseUp(point.x+24,point.y,'right');
+    if (run.renderer === 'canvas') assert.notEqual(await page('return inkbox.camera.x;'),cameraX,'right drag pans the Canvas map');
+    assert(await page('return document.querySelector("#r1VolumeTab-place").getAttribute("aria-selected")==="true";'),
+      'right drag stays in place inspection');
+    await browser.click(point.x,point.y,'right');
+    assert(await page('return document.querySelector("#r1VolumeTab-journal").getAttribute("aria-selected")==="true";'),
+      'short right click returns to the law');
+    assert(await page('return !!document.activeElement.dataset.lawLocate;'),'return restores the place link focus');
+    pass('右键拖动保留此处，短右键返回手札');
   }
   await click(currentLaw+' [data-law-end]');
   assert(await page(`return inkbox.world.heavenLaws.entries.find(item=>item.id===${law.id})?.status==='ended';`));

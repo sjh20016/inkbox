@@ -34,6 +34,7 @@ async function freshHit(renderer){
   return {fixture,actual};
 }
 async function focusByButton(){
+  await page(`const section=document.querySelector('#inkCombatObserver')?.closest('details.r1-observation-disclosure');if(section)section.open=true;return true;`);
   await page(`const k=window.inkbox,camera=k.render3d?.active?k.render3d.renderer:k.camera,original=camera.focusOn,action=k.combatObservation.handleAction;window.__g22Focus=[];window.__g22Actions=[];window.__g22UndoFocus=()=>{camera.focusOn=original;k.combatObservation.handleAction=action;};camera.focusOn=function(...args){window.__g22Focus.push(args);return original.apply(this,args);};k.combatObservation.handleAction=function(...args){const result=action.apply(this,args);window.__g22Actions.push({args,result});return result;};return true;`);
   await click('#inkCombatObserver [data-combat-key]');
   const result=await page(`window.__g22UndoFocus();return{calls:window.__g22Focus,actions:window.__g22Actions,target:{x:window.__g22Target.x,y:window.__g22Target.y},event:window.__g22Event.id,items:window.inkbox.stage.snapshotPlane('mortal').items.map(i=>({age:i.age,ttl:i.ttl,day:i.day}))};`);
@@ -45,23 +46,25 @@ try{
   browser=await launch({url:BASE+'/inkbox.html?renderer=3d',browser:findEdge(),width:1440,height:1000,gpu:process.env.INKBOX_GPU!=='0'});report.edge=browser.meta;
   assert(await browser.waitFor('return !!window.inkbox?.combatObservation && !!window.inkbox?.world',{timeoutMs:30000}),'Formal app not ready');
   assert(await browser.waitFor('return !!window.inkbox?.render3d?.active && !!window.inkbox.render3d.renderer?.stages?.get("mortal")',{timeoutMs:60000}),'Three bootstrap not ready');
-  await page('const r=window.inkbox.render3d.renderer;await Promise.all([r.characterLoadPromise,r.environmentLoadPromise,r.art.comparisonReady]);return true;');
+  await page('inkbox.creationMenu.close();const r=inkbox.render3d.renderer;await Promise.all([r.characterLoadPromise,r.environmentLoadPromise,r.art.comparisonReady]);return true;');
   await click('#inkRender3DTools [data-action="toggle"]');assert(await page('return !window.inkbox.render3d.active;'));
   await check('Canvas real AI hit shows fact-only health and near news',async()=>{
     const evidence=await freshHit('canvas');await page(`const e=document.querySelector('#inkCombatObserver');e.scrollIntoView({block:'nearest'});return true;`);evidence.screenshot=await shot('canvas-health-news');return evidence;
   });
   await check('Canvas semantic locate button routes fresh coordinates exactly once',focusByButton);
   await check('FX off retains current health and formal history; expired callback fails',async()=>{
-    const before=await page(`return{hp:window.__g22Target.hp,log:JSON.stringify(window.__g22Target.log),id:window.__g22Event.id};`);await click('#inkCombatFx');
+    const before=await page(`return{hp:window.__g22Target.hp,log:JSON.stringify(window.__g22Target.log),id:window.__g22Event.id};`);
+    await click('[aria-controls="r1Settings"]');await click('#inkCombatFx');
     const after=await page(`const k=window.inkbox;k.g1.refresh();k.combatObservation.refresh();return{enabled:k.stage.combatEnabled,events:k.combatObservation.current().events,health:k.g1.current().health,log:JSON.stringify(window.__g22Target.log),old:k.combatObservation.handleAction({type:'locate-combat',eventId:${JSON.stringify(before.id)}})};`);
-    assert.equal(after.enabled,false);assert.deepEqual(after.events,[]);assert.equal(after.health.hp,before.hp);assert.equal(after.log,before.log);assert.equal(after.old.ok,false);await click('#inkCombatFx');return{before,after};
+    assert.equal(after.enabled,false);assert.deepEqual(after.events,[]);assert.equal(after.health.hp,before.hp);assert.equal(after.log,before.log);assert.equal(after.old.ok,false);
+    await click('#inkCombatFx');await click('[aria-controls="r1Settings"]');return{before,after};
   });
   await check('Normal AI mercy produces real healing deadline and retained duel history',async()=>{
     const actual=await page(`const k=window.inkbox,e=window.__g22Target;e.hp=1;e.restUntil=k.world.day;k.advanceDays(.1);k.update(0);k.g1.refresh();k.combatObservation.refresh();return{day:k.world.day,hp:e.hp,maxHp:e.maxHp,restUntil:e.restUntil,health:k.g1.current()?.health,duel:(e.log||[]).filter(row=>row.kind==='duel'),card:document.querySelector('#inkPersonDetail').textContent};`);
     assert(actual.hp>0);assert(actual.restUntil>actual.day);assert.equal(actual.health.state,'recovering');assert.equal(actual.health.restRemaining,actual.restUntil-actual.day);assert(actual.duel.length>0);assert(actual.card.includes('养伤中'));actual.screenshot=await shot('canvas-recovering');return actual;
   });
   await check('Renderer switch preserves observation runtime and formal selected identity',async()=>{
-    await release();const prior=await page('window.__g22Runtime=window.inkbox.combatObservation;return window.inkbox.g1.current().identity.key;');await click('#inkRender3DTools [data-action="toggle"]');
+    await release();const prior=await page('window.__g22Runtime=window.inkbox.combatObservation;return window.inkbox.g1.current().identity.key;');await click('#r1CanvasView button[title^="进入立体沙盘"]');
     assert(await browser.waitFor('return !!(window.inkbox.render3d?.active && window.inkbox.render3d?.renderer?.stages?.get("mortal"))',{timeoutMs:30000}),'Three did not activate');
     const actual=await page(`const k=window.inkbox,r=k.render3d.renderer,gl=r.gpu.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');return{same:k.combatObservation===window.__g22Runtime,key:k.g1.current()?.identity.key,webgl:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)};`);assert(actual.same);assert.equal(actual.key,prior);if(process.env.INKBOX_GPU!=='0')assert(!/swiftshader|software|basic render/i.test(actual.webgl));report.webgl=actual.webgl;return actual;
   });

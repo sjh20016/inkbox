@@ -55,7 +55,11 @@ check('Canvas overlapping people are all selectable by stable IDs; candidate cli
   assert.equal(sb.g1.inspectCanvas(320,200),true); assert.equal(choices.length,2);
   assert.ok(selectCandidate(choices[1]).ok); assert.equal(sb.g1.current().identity.id,second.id);
   world.entities[1]={...second}; assert.equal(selectCandidate(choices[1]).ok,false);
-  world.entities[1]=second; assert.equal(JSON.stringify(serializeWorld(world)),before);
+  world.entities[1]=second;
+  second.incarnation=2; assert.equal(selectCandidate(choices[1]).reason,'stale-selection');
+  if (entity.incarnation === undefined) delete second.incarnation;
+  else second.incarnation=entity.incarnation;
+  assert.equal(JSON.stringify(serializeWorld(world)),before);
 });
 check('Canvas relief follows the exact UnitsLayer projection; locked people never enter candidates', () => {
   sb.camera.relief=true; sb.camera.reliefScale=10;
