@@ -129,9 +129,9 @@
     },
     {
       "path": "src/inkbox/sim/life.js",
-      "sha256": "9b57f2c379d14573e5383714097892ea7876b15206b3a7cdc8f0715d612575b3",
+      "sha256": "e52cbd8b1b17c3b6db53777291d563e314d444da9bd1df88e43a44ad98fd7bed",
       "cardId": "life-step",
-      "review": "UNI review of native attack and nearby enemy selection: two direct relationship reads on real non-sparring hits and an identity check on tagged feud targets. See uni-blood-feud. Existing update instrumentation still applies."
+      "review": "Keep the existing grid and first match. Reject candidates outside the unchanged beast combat radius before the pure hostility query in both directions. No changes to combat, recovery or RNG. Boundary and live calming checks in inkbox-g22-runtime.mjs."
     },
     {
       "path": "src/inkbox/sim/advance.js",

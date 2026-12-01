@@ -1240,14 +1240,14 @@ export class Life {
       // 灵兽护食守土，不会跨半张地图追杀凡人。
       // 早先不限距离时，九十头灵兽能把整个人口在四十年内吃干净。
       if (other.sp === SPECIES.BEAST && e.sp !== SPECIES.BEAST) {
-        if (!isWanlingHostile(this.world,other,e)) return false;
         if (d > BEAST_AGGRO_RANGE) return false;
+        if (!isWanlingHostile(this.world,other,e)) return false;
         found = other;
         return true;
       }
       if (e.sp === SPECIES.BEAST && other.sp !== SPECIES.BEAST) {
-        if (!isWanlingHostile(this.world,e,other)) return false;
         if (d > BEAST_AGGRO_RANGE) return false;
+        if (!isWanlingHostile(this.world,e,other)) return false;
         found = other;
         return true;
       }
