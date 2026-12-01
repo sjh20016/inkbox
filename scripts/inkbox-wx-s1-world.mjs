@@ -16,6 +16,8 @@ let card=read(w,ref).cards[0];assert.equal(card.related[1].id,2);assert(card.nod
 const before=JSON.stringify(w);for(let i=0;i<100;i++)assert.deepEqual(read(w,ref).cards[0],card);assert.equal(JSON.stringify(w),before);
 const upper=new World(32,32,42);upper.entities.push({...taker,id:1,artifacts:[a]});w.upper=upper;
 assert.equal(read(w,ref).cards.length,0,'duplicate canonical object ownership must fail closed');
+upper.entities[0].artifacts=[{...a,ownerId:1}];
+assert.equal(read(w,ref).cards[0].related[1].id,taker.id,'realm-local counters can issue the same numeric ID to a different object');
 upper.entities[0].artifacts=[];taker.artifacts=[];upper.entities[0].artifacts=[a];a.ownerId=1;
 assert.match(read(w,ref).stats.reason,/跨界/,'stale plane cannot silently adopt a new plane');
 assert.equal(read(w,{...ref,plane:'upper'}).cards[0].related[1].plane,'upper');
@@ -23,7 +25,7 @@ upper.entities[0].artifacts=[];taker.artifacts=[a];a.ownerId=taker.id;
 a.history.push([w.day+1,'found','未来同名']);assert(!read(w,ref).cards[0].nodes.some(n=>n.text.includes('未来')));a.history.pop();
 upper.entities[0].artifacts=[];
 toGround(w,a,4,4);w.day+=300*360;stepArtifacts(w,360,()=>.9);
-assert.equal(read(w,ref).cards.length,0);assert.match(read(w,ref).stats.reason,/不能判定是否朽坏/);
+assert.equal(read(w,ref).cards.length,0);assert.match(read(w,ref).stats.reason,/跨界或朽坏情况失考/);
 const v={id:7,name:'同名村',x:16,y:16,hp:80,food:10,pop:3,houses:[],history:[],faction:0,foundedDay:0};w.villages.push(v);
 settlementHistory(w,v,'founded','新村成立');
 assert.equal(read(w,{kind:'settlement',plane:'mortal',id:7}).cards.length,0,'founded-only villages do not open a crisis hook');

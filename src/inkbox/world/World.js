@@ -583,7 +583,14 @@ export class World {
   milestone(text, kind = 'world', actors = null, location = null) {
     const place = historyLocation(this, location);
     this.record(text, kind, actors, place);
-    this.milestones.push({ day: this.day, year: Math.floor(this.day / 360), text, kind, ...(place || {}) });
+    const entry = { day:this.day,year:Math.floor(this.day/360),text,kind,...(place || {}) };
+    const actor = Array.isArray(actors) ? (actors.length === 1 ? actors[0] : null) : actors;
+    if (actor && (kind === 'breakthrough' || kind === 'death' || kind === 'ascend' || kind === 'thunder-ascend')
+      && Number.isSafeInteger(actor.id) && actor.id > 0 && (actor.sp === 'human' || actor.sp === 'cultivator' || actor.sp === 'ghost')) {
+      entry.ref = {kind:'person',plane:this.plane || 'mortal',id:actor.id,
+        incarnation:actor.incarnation ?? 1,identitySince:actor.possessedBy?.day ?? null};
+    }
+    this.milestones.push(entry);
     if (this.milestones.length > MILESTONE_CAP) {
       this.milestones.splice(0, this.milestones.length - MILESTONE_CAP);
     }

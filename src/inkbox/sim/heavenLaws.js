@@ -90,6 +90,9 @@ export function heavenLawFactorAt(world,x,y) {
   if(!mortal(world)||!Number.isFinite(x)||!Number.isFinite(y)||x<0||y<0||x>=world.w||y>=world.h)return 1;
   const cells=index(world);return cells?FACTOR_PAIRS[cells.values[Math.floor(y)*world.w+Math.floor(x)]]:1;
 }
+export function heavenLawOwnFactor(law) {
+  return FACTOR_PAIRS[law.type === 'tide' ? law.level * 4 : law.level] ?? 1;
+}
 export function serializeHeavenLaws(world) { return world.heavenLaws?structuredClone(world.heavenLaws):null; }
 export function restoreHeavenLaws(world,value) {
   if(value==null){delete world.heavenLaws;indices.delete(world);return;}

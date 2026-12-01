@@ -87,9 +87,9 @@
   "protectedFiles": [
     {
       "path": "src/inkbox/sim/heavenLaws.js",
-      "sha256": "1ed190e20a6a64f4d72ce722f2d65f6227380ace9183119aea9de5cf6ec08aba",
+      "sha256": "19ae4c3bd1ac0d444e93df0b06627da8ceca6e76cbca25cf32614f9e0b286a3f",
       "cardId": "v02-heaven-laws",
-      "review": "Reviewed bounded law index, placement and validation. A factor read is one tile lookup."
+      "review": "Reviewed bounded placement and factor index. The journal can read one law's factor from the same precomputed table, without updating the world."
     },
     {
       "path": "src/inkbox/sim/sects.js",
@@ -117,9 +117,9 @@
     },
     {
       "path": "src/inkbox/world/World.js",
-      "sha256": "0e21a481474298e8e164db456b7eae5eaaf87b144c8f732e65a824559c5ac7cb",
+      "sha256": "068a6bcc72c27bc58253034a67fc4ebd373e49954b05cb27b411227a434541d9",
       "cardId": "entity-read-lifecycle",
-      "review": "Independent shared-only E1C source review completed before pin (2026-11-11). Narrow audited synchronous Life loop; live reads, canonical keys, duplicate rejection, formal add/remove invalidation and finally cleanup. Full #66 native world/all-RNG/sourceTag/oracle/fork proof passed100/400y90d dt3 plus3d dt0.1. Arbitrary uninstrumented mutation inside an owned interval is outside the audited contract; new paths require review."
+      "review": "Existing synchronous Life read lifecycle remains in place. Selected milestones attach one bounded plain identity reference from the official actor argument; no scan, extra event or RNG draw."
     },
     {
       "path": "src/inkbox/sim/entityReadView.js",
@@ -159,9 +159,9 @@
     },
     {
       "path": "src/inkbox/main.js",
-      "sha256": "2bfb990816a0068a747b896a9f324711f38f2fa4a4e05e2ebf03edb0286a5472",
+      "sha256": "989a6170c877e0d2923c428bdb543045eda1587517f6ad58f63027fd2ffdabfc",
       "cardId": "main-update",
-      "review": "UNI review: one click candidate per gesture, bound to its world and discarded on movement/cancel. Object powers use true IDs and skip terrain fallback. Active inspector refresh is limited to the open subject on the existing HUD cadence. Scene setup runs at genesis only."
+      "review": "The inspector and necrology use the existing committed targets and HUD cadence. Picked cells register the source for observation navigation. Tool gesture, clock and save paths retain their existing authority."
     },
     {
       "path": "src/inkbox/sim/sites.js",
@@ -213,9 +213,9 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyWorld.js",
-      "sha256": "a1d44ebb8f18886cbb0290d522ebda9f0dda49ab48242a12509c2c1bc1e022c6",
+      "sha256": "b8783cdb2fc6650a882b38a042bc2d01cf2ed9bb2cb666fbab387fdc5b25d0ea",
       "cardId": "story-world",
-      "review": "UNI review: only bounded retained artifact rows consume exact saved loss location. Existing explicit story query and legacy history limits apply."
+      "review": "The bounded artifact rows still read saved provenance. Matching uses the artifact's actual realm and rejects duplicate custody of the same object."
     },
     {
       "path": "src/inkbox/wanxiang/storySelection.js",
@@ -225,9 +225,9 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyReading.js",
-      "sha256": "a9753b37699960f9941d58f4e3f7518f791ae214def523ec1681360116169c9f",
+      "sha256": "ddbf1edebf58bad0e8d7ff7b4875550903744839739305fb9f12a2a8c3aa172d",
       "cardId": "story-reading",
-      "review": "Independent E-INT story cost/purity review completed 2026-11-11 before deliberate pin. Story projection runs only on explicit reader actions; manual whole-world O(P^2 + A*P) export is admitted query-time debt, not a simulation/frame cost or performance promotion."
+      "review": "Story reads reuse the same realm-local artifact lookup and recheck the actual inventory owner. Explicit reader actions have no simulation or HUD dependency."
     },
     {
       "path": "src/inkbox/wanxiang/storyPeople.js",
@@ -237,9 +237,9 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyFacts.js",
-      "sha256": "63c08d642380cb9b338efea1a0c15e8faf1d2e814e7251ffcb049dc13208cc84",
+      "sha256": "cdb6f29c4abbb077014cb8eb6f1ff735a999c43be5a11e80f8357b011e7e2120",
       "cardId": "story-facts",
-      "review": "Independent E-INT story cost/purity review completed 2026-11-11 before deliberate pin. Story projection runs only on explicit reader actions; manual whole-world O(P^2 + A*P) export is admitted query-time debt, not a simulation/frame cost or performance promotion."
+      "review": "Artifact IDs use the existing per-realm counter. Explicit reads reject duplicate custody and leave stale locations unresolved. Death snapshots can carry the stable life stamp when the writer recorded it."
     },
     {
       "path": "src/inkbox/presentation/readView/committedStore.js",
@@ -311,13 +311,13 @@
       "path": "src/inkbox/g1/sandboxRuntime.js",
       "sha256": "dfc5e8cc8de1d74b9322959937f1635e88a92c5c44f524537779046c0b4fdc03",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "The selected identity still reads and commands through the committed-world boundary. HUD paints a compact snapshot; biography and archives read only on the active surface. Return uses the same selection token."
     },
     {
       "path": "src/inkbox/ui/journalPanel.js",
-      "sha256": "3b0cca60ae9d183987c412463824c1f9924b1bc3857fbe39c7221bbdf6d47522",
+      "sha256": "29688f58373affe798c9908b6e853bbb5f7645295d0b26bbe1ec2982f30a1f7d",
       "cardId": "e2ra2-committed-boundary",
-      "review": "UNI review: merge two bounded receipt lists on existing open-panel cadence, read follow-up for expanded receipts, and resolve click targets by immutable references instead of a changing list offset."
+      "review": "Two bounded receipt lists on the open-panel cadence, with stable follow-up IDs and preserved source while reading a linked detail. Watch display is owned by its own volume."
     },
     {
       "path": "src/inkbox/ui/observeEchoPanel.js",
@@ -329,13 +329,13 @@
       "path": "src/inkbox/ui/railPanels.js",
       "sha256": "4499e961247077460afb817a178d5a4e4f6a3c7ed93ae861b8ca5ecd8fbcd3f0",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "The G1 card and recent list keep the verified selection. Watched people retain the existing cap and source, display one latest turn and reject a reused body. Publication and cadence stay in their existing owners."
     },
     {
       "path": "src/inkbox/ui/storyNavigation.js",
-      "sha256": "6c7d9eb59c13ab775631e89ec754ac46e04daae3547248ed8661d93801ea1c3e",
+      "sha256": "7ca24a54809c926835793a82f77db0442775efa215ead08e87a570f6b0bb6f54",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "Object navigation rechecks committed identity before following or returning. Nearby-person reads are limited to an explicitly opened location or law. The original item remains keyed by its formal ID."
     },
     {
       "path": "src/inkbox/wanxiang/encounters.js",

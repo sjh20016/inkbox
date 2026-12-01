@@ -126,6 +126,7 @@ try {
         report.samples.push({ year, control: facts(control), intervention: facts(intervention),
           law: structuredClone(law), factor: heavenLawFactorAt(intervention.world, x, y) });
         write(); console.log(`tide ${year}y · ${law.status}`);
+        if (year !== 35) saveSample(intervention,`two-sects-tide-${year}y-v11.json`);
       }
     }
     const law = intervention.world.heavenLaws.entries[0];

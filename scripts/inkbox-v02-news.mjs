@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createWorldNews, interpretNews } from '../src/inkbox/ui/worldNews.js';
+import { createWorldNews, interpretNews, readWorldNews } from '../src/inkbox/ui/worldNews.js';
+import { World } from '../src/inkbox/world/World.js';
 
 class Element {
   constructor(tag) { this.tag = tag; this.listeners = {}; this.attrs = {}; this.innerHTML = ''; }
@@ -28,4 +29,11 @@ panel.element.listeners.click({target:{closest:()=>({dataset:{newsDismiss:dismis
 assert.ok(!panel.element.innerHTML.includes(`data-news-id="${dismissed}"`),'可收起单条');
 panel.reset(); assert.ok(panel.element.innerHTML.includes(`data-news-id="${dismissed}"`),'重置后恢复');
 panel.dispose(); assert.equal(panel.element.removed,true);
+const land = new World(32,32,19);
+land.day=100;
+const actor=land.addEntity({name:'观道者',sp:'cultivator',hp:80,x:6,y:6,incarnation:2,possessedBy:{day:20},log:[]});
+land.milestone('此次破境确有其人。','breakthrough',actor);
+const news=readWorldNews(land);
+assert.equal(news.length,1,'the milestone and chronicle copy are the same message');
+assert.deepEqual(news[0].ref,{kind:'person',plane:'mortal',id:actor.id,incarnation:2,identitySince:20});
 console.log('v02 world news checks passed');

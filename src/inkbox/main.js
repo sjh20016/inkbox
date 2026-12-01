@@ -2016,8 +2016,8 @@ class Sandbox {
     this.inspectPlaneSubject('mortal',{kind:'entity',entityContainer:'wanling',entityId:found.id});return true;
   }
 
-  inspectPlaneSubject(planeId, ref) {
-    return inspectPlaneSubjectPanel(this, planeId, ref);
+  inspectPlaneSubject(planeId, ref, options) {
+    return inspectPlaneSubjectPanel(this, planeId, ref, options);
   }
 
   inspectSect(id) {
@@ -2081,6 +2081,7 @@ class Sandbox {
     panel.dataset.plane = planeId;
     panel.dataset.subjectKind = picked?.kind || 'terrain';
     panel.dataset.subjectId = String(picked?.subject?.id ?? '');
+    this.observationNavigation?.showObject(planeId,{kind:'cell',x,y});
     panel.innerHTML = `<div class="inspect-head">${head}`
       + `<span class="plane-tag">${plane.label}</span>`
       + '<button class="ink-x" id="inkInspectClose">×</button></div>'
@@ -2088,7 +2089,9 @@ class Sandbox {
         ? `<div class="inspect-note">${v}</div>`
         : `<div class="inspect-row"><span>${k}</span><b>${v}</b></div>`)).join('');
     panel.classList.add('on');
-    $('inkInspectClose').addEventListener('click', () => panel.classList.remove('on'));
+    $('inkInspectClose').addEventListener('click', () => {
+      if (!this.observationNavigation?.back()) panel.classList.remove('on');
+    });
   }
 
   inspectAt(x, y) {
@@ -2299,6 +2302,7 @@ class Sandbox {
     panel.dataset.plane = 'mortal';
     panel.dataset.subjectKind = 'terrain';
     panel.dataset.subjectId = '';
+    this.observationNavigation?.showObject('mortal',{kind:'cell',x,y});
     panel.innerHTML = `<div class="inspect-head">格 (${x}, ${y})`
       + '<span class="plane-tag">凡间</span>'
       + '<button class="ink-x" id="inkInspectClose">×</button></div>'
@@ -2310,7 +2314,9 @@ class Sandbox {
         : `<div class="inspect-row"><span>${k}</span><b>${v}</b></div>`)).join('')
       + bioBtn;
     panel.classList.add('on');
-    $('inkInspectClose').addEventListener('click', () => panel.classList.remove('on'));
+    $('inkInspectClose').addEventListener('click', () => {
+      if (!this.observationNavigation?.back()) panel.classList.remove('on');
+    });
     if (strongest) {
       $('inkInspectBio').addEventListener('click', () => this.showPersonCard(strongest.id));
     }
@@ -2977,7 +2983,12 @@ class Sandbox {
   setNecroSort(sort) { return setNecroSortPanel(this, sort); }
 
   /** 点开一条名录：把那个人的完整传记正文摊出来 */
-  showDeadBiography(id) { return showDeadBiographyPanel(this, id); }
+  showDeadBiography(id) {
+    const key = 'mortal:' + id;
+    const person = this.g1?.resolve(key);
+    if (person?.status === 'dead' || person?.status === 'ascended') return this.g1.open(key);
+    return showDeadBiographyPanel(this,id);
+  }
 
   hideDeadBiography() { return hideDeadBiographyPanel(this); }
 

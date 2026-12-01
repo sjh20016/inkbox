@@ -1,5 +1,5 @@
 // WX-S1: bounded, on-demand projections. No state, random draws or name joins.
-import { personRef, compareStoryEvidence } from './storyFacts.js';
+import { personRef, compareStoryEvidence, findStoryArtifact } from './storyFacts.js';
 const PLANES = ['mortal','upper','nether'];
 const planeWorld = (world, plane) => plane === 'mortal' ? world : world?.[plane];
 const valid = ref => ref && PLANES.includes(ref.plane) && Number.isSafeInteger(ref.id) && ref.id > 0;
@@ -13,14 +13,9 @@ function projection(templateId,ref,title,rows,fields) {
     importance:2,relevance:1,...fields};
 }
 function artifactStory(world,ref) {
-  const matches=[];
-  for(const plane of PLANES){const w=planeWorld(world,plane);if(!w)continue;
-    for(const a of w.artifacts||[])if(a.id===ref.id)matches.push({a,plane,owner:null});
-    for(const owner of w.entities||[])for(const a of owner.artifacts||[])if(a.id===ref.id)matches.push({a,plane,owner});
-  }
-  if(matches.length!==1)return {cards:[],stats:{rejected:1,reason:matches.length?'原物归属冲突，不能认定当前去向':'原物已消散或记录不足，不能判定是否朽坏'}};
-  const {a,plane,owner}=matches[0], labels={forged:'炼成',gained:'所得',inherited:'传承',found:'拾得',lost:'遗落',spirit:'器灵'};
-  if(plane!==ref.plane)return {cards:[],stats:{rejected:1,reason:'原物已跨界，原位面引用不能证明当前沿革；请从当前原物检视重新读取'}};
+  const {artifact:a,holder:owner,reason}=findStoryArtifact(world,ref);
+  if(!a)return {cards:[],stats:{rejected:1,reason}};
+  const plane=ref.plane, labels={forged:'炼成',gained:'所得',inherited:'传承',found:'拾得',lost:'遗落',spirit:'器灵'};
   const rows=ordered((a.history||[]).slice(-10).map((h,sourceOrder)=>({h,sourceOrder})).filter(({h})=>Array.isArray(h)&&Number.isFinite(h[0])&&h[0]>=0&&h[0]<=(world.day??0)&&typeof h[1]==='string')
     .map(({h,sourceOrder})=>{
       const location=h[3], hasSite=PLANES.includes(location?.plane)

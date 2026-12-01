@@ -38,7 +38,7 @@ import { wanlingInspectCard } from './wanlingFacts.js';
 import { readBiyiPairs } from '../world/wanlingRelations.js';
 import { siteExplorationSnapshot, siteHasContent } from '../sim/sites.js';
 import { wanlingResonanceAt } from '../world/wanlingInfluence.js';
-import { storyRefKey } from '../wanxiang/storyFacts.js';
+import { personRef, storyRefKey } from '../wanxiang/storyFacts.js';
 import { sectSupplyFacts } from './sectSupplyFacts.js';
 
 /** 检视半径（格）：与凡间 `inspectAt` 的「近处」同量级，玩家点在东西附近即可命中。 */
@@ -147,8 +147,15 @@ export function resolvePlaneSubject(world, plane, ref) {
   if (ref.kind === 'artifact') {
     if (ref.artifactId == null) return null;
     const subject = world.artifacts?.find(a => a && a.id === ref.artifactId);
-    if (!subject || !Number.isFinite(subject.x) || !Number.isFinite(subject.y)) return null;
-    return { kind: 'artifact', plane, x: subject.x, y: subject.y, subject, world };
+    if (subject && Number.isFinite(subject.x) && Number.isFinite(subject.y))
+      return { kind: 'artifact', plane, x: subject.x, y: subject.y, subject, world };
+    if (!ref.includeCarried) return null;
+    for (const holder of world.entities || []) {
+      if (!(holder.hp > 0) || !Number.isFinite(holder.x) || !Number.isFinite(holder.y)) continue;
+      const carried = holder.artifacts?.find(item => item?.id === ref.artifactId && item.ownerId === holder.id);
+      if (carried) return {kind:'artifact',plane,x:holder.x,y:holder.y,holder,subject:carried,world};
+    }
+    return null;
   }
   if (ref.kind === 'faction' && plane === 'mortal') {
     const subject = world.factionById(ref.factionId);
@@ -272,6 +279,8 @@ export function planeSubjectInspectRows(picked, ctx = {}) {
     rows = [['名字', s.name || '无名之物']];
     if (s.slot) rows.push(['形制', String(s.slot)]);
     if (Number.isFinite(s.tier)) rows.push(['品阶', String(s.tier)]);
+    rows.push(['现况',picked.holder ? `现由 ${picked.holder.name || '无名者'} 持有` : '现为无主原物']);
+    if (picked.holder) links = [{text:'查看现持有者 · '+picked.holder.name,ref:personRef(picked.plane,picked.holder)}];
   } else {
     rows = [['名字', s.name || '无名'], ['境界', realmName(s.level)], ['势力', factionName(picked.world, s.faction) || '无']];
     const lifeRows = personLifeRows(s);
@@ -373,5 +382,5 @@ export function realmInspectRows(picked, ctx = {}) {
   else if (picked.kind === 'ghost') rows = ghostRows(picked, ctx);
   else if (picked.kind === 'artifact') rows = artifactRows(picked);
   else rows = [];
-  return { head, rows };
+  return { head, rows, ...(picked.holder ? {links:[{text:'查看现持有者 · '+picked.holder.name,ref:personRef(picked.plane,picked.holder)}]} : {}) };
 }

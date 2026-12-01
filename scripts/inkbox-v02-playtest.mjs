@@ -7,10 +7,12 @@ import { launchOwnedServer } from './inkbox-owned-server.mjs';
 const out = path.resolve(process.env.INKBOX_V02_REPORT_DIR || 'reports/local/v02/browser');
 const requested = new Set(process.argv.slice(2));
 const matureFiles = (process.env.INKBOX_V02_MATURE || '').split(';').filter(Boolean).map(file => path.resolve(file));
+const sampleRoot = process.env.INKBOX_OBSERVATION_SAMPLES && path.resolve(process.env.INKBOX_OBSERVATION_SAMPLES);
 const matrix = [[1366, 900], [960, 800], [680, 720], [390, 844]]
   .flatMap(([width, height]) => ['canvas', 'three'].map(renderer => ({ width, height, renderer, label: `${width}-${renderer}` })));
 matrix.push({ width: 1366, height: 900, renderer: 'canvas', label: 'origins' });
 if (matureFiles.length) matrix.push({ width: 1366, height: 900, renderer: 'three', label: 'mature' });
+if (sampleRoot) matrix.push({width:1366,height:900,renderer:'canvas',label:'natural-observation'});
 if (requested.has('expanse')) for (const renderer of ['canvas', 'three']) {
   matrix.push({ width: 1366, height: 900, renderer, label: `expanse-${renderer}` });
 }
@@ -43,6 +45,34 @@ async function select(selector, value) {
 }
 function pass(name, facts = {}) { run.checks.push({ name, facts }); console.log(`${run.label} · ${name}`); }
 async function screenshot(name) { return browser.screenshot(path.join(out, `${run.label}-${name}.png`)); }
+async function recordReading(name, runReading) {
+  if (process.env.INKBOX_OBSERVATION_RECORD !== '1') return runReading();
+  const frames = [];
+  let pending = null;
+  const sample = () => {
+    if (pending || frames.length >= 100) return;
+    pending = browser.cdp.send('Page.captureScreenshot',{format:'jpeg',quality:67})
+      .then(({data})=>frames.push(data)).finally(()=>{pending=null;});
+  };
+  const timer = setInterval(sample,210);
+  try { await runReading(); await sleep(520); }
+  finally { clearInterval(timer); await pending; }
+  assert(frames.length >= 6, 'actual browser transitions were captured');
+  const video = await page(`const frames=${JSON.stringify(frames)};
+    const get=async data=>{const image=new Image();image.src='data:image/jpeg;base64,'+data;await image.decode();return image;};
+    const first=await get(frames[0]),canvas=document.createElement('canvas');
+    canvas.width=first.width;canvas.height=first.height;
+    const ctx=canvas.getContext('2d'),stream=canvas.captureStream(5),chunks=[];
+    const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'});
+    const finished=new Promise(resolve=>recorder.onstop=resolve);
+    recorder.ondataavailable=e=>chunks.push(e.data);
+    recorder.start();
+    for(const frame of frames){ctx.drawImage(await get(frame),0,0);await new Promise(resolve=>setTimeout(resolve,210));}
+    recorder.stop();await finished;for(const track of stream.getTracks())track.stop();
+    const reader=new FileReader(),loaded=new Promise(resolve=>reader.onload=resolve);
+    reader.readAsDataURL(new Blob(chunks,{type:'video/webm'}));await loaded;return reader.result.split(',')[1];`);
+  fs.writeFileSync(path.join(out,name+'.webm'),Buffer.from(video,'base64'));
+}
 async function pause() {
   if (await page('return inkbox.speedIndex!==0;')) await click('#inkBtnPause');
 }
@@ -88,7 +118,9 @@ async function plotMap() {
   const location = await page(`const k=inkbox,w=k.world,{accessBounds}=await import('./src/inkbox/core/mapAccess.js');
     const b=accessBounds(w), cx=Math.floor((b.x0+b.x1)/2), cy=Math.floor((b.y0+b.y1)/2);
     const viable=p=>p.x>=b.x0+13&&p.x<=b.x1-13&&p.y>=b.y0+13&&p.y<=b.y1-13&&w.isWalkable(w.idx(p.x,p.y));
-    const p=w.leylines.find(viable)||{x:cx,y:cy};window.__v02Point={x:p.x,y:p.y};
+    const local=p=>w.entities.some(e=>e.hp>0&&['human','cultivator'].includes(e.sp)&&Math.hypot(e.x-p.x,e.y-p.y)<=8);
+    const resident=w.entities.map(e=>({x:Math.floor(e.x),y:Math.floor(e.y)})).find(p=>viable(p)&&local(p));
+    const p=w.leylines.find(p=>viable(p)&&local(p))||resident||w.leylines.find(viable)||{x:cx,y:cy};window.__v02Point={x:p.x,y:p.y};
     k.camera.focusOn(p.x,p.y,{duration:.12,zoom:8});return window.__v02Point;`);
   await sleep(520);
   const point = await page(`const k=inkbox,w=k.world,p=window.__v02Point;let x,y,canvas=k.canvas;
@@ -147,27 +179,51 @@ async function verifyReadOnly() {
   assert(await page('return window.__v02Before===window.__v02Snapshot();'), 'actual eye changes preserve complete saved World and G8 runtime');
   pass('实机切图层保持权威和 RNG 一致');
 }
-async function playDesktop(law) {
-  await saveReload();
+async function playObservation(law) {
+  if (run.width === 1366) await saveReload();
   assert(await page(`return inkbox.world.heavenLaws?.entries.some(row=>row.id===${law.id}&&row.status==='active');`));
   await openShelf();
   await waitFor('return !!document.querySelector("[data-news-inspect]");', 'heaven law is discoverable in world news');
-  await click('[data-news-inspect^="law:"]');
-  await optionallyClick('#inkExperienceClose');
-  await openShelf();
-  if (!await page('return document.querySelector("#inkJournal").open;')) await click('#inkJournalTitle');
-  await click(`#inkLawJournal [data-law-id="${law.id}"] summary`);
+  const news = '[data-news-inspect^="law:"]';
+  const currentLaw = `#inkLawJournal [data-law-id="${law.id}"]`;
+  await click(news);
   await waitFor('return document.querySelector("#inkLawJournal details[open]")?.textContent.includes("有效修炼");', 'handbook revisit is readable');
   await screenshot('law-journal');
-  await click(`#inkLawJournal [data-law-end="${law.id}"]`);
+  if (await visible(currentLaw+' [data-law-person]')) {
+    const start = await page(`const e=document.querySelector(${JSON.stringify(currentLaw+' [data-law-person]')});
+      e.scrollIntoView({block:'nearest'});e.focus({preventScroll:true});return {key:e.dataset.lawPerson,scroll:document.getElementById('inkExperienceRail').scrollTop};`);
+    await click(currentLaw+' [data-law-person]');
+    await click('#inkPersonDetail [data-g1-action="expand"]');
+    await waitFor('return !!document.querySelector(".g1-mingpu:not([hidden]) .g1-biography");','biography is the default reading');
+    const mutations = await page(`const b=document.querySelector('.g1-mingpu__body'), observer=new MutationObserver(()=>{});
+      observer.observe(b,{subtree:true,attributes:true,childList:true,characterData:true});
+      for(let i=0;i<5;i++)inkbox.g1.refresh();
+      const result=observer.takeRecords().length;observer.disconnect();return result;`);
+    assert.equal(mutations,0,'unchanged active biography and hidden pages do not write to DOM');
+    await screenshot('local-biography');
+    await browser.key('escape');
+    await click('.r1-observation-back');
+    const returned = await page(`return {key:document.activeElement.dataset.lawPerson,
+      open:document.querySelector(${JSON.stringify(currentLaw)})?.open,scroll:document.getElementById('inkExperienceRail').scrollTop};`);
+    assert.equal(returned.key,start.key,'return restores the exact law/person link focus');
+    assert(returned.open);
+    assert(Math.abs(returned.scroll-start.scroll)<=6, 'return restores the scroll position of the law entry');
+    pass('手札到本地人物，再回到原来的按钮和滚动',returned);
+  }
+  await click(currentLaw+' [data-law-end]');
   assert(await page(`return inkbox.world.heavenLaws.entries.find(item=>item.id===${law.id})?.status==='ended';`));
-  pass('活动态存读，真实近讯定位，手札解除和留档');
+  await browser.key('escape');
+  assert(await page('return document.querySelector("#r1VolumeTab-yi").getAttribute("aria-selected")==="true";'));
+  assert(await page('return !!document.activeElement.dataset.newsInspect;'),'news source focus was restored');
+  pass('从天下进入同一条手札、解除并返回');
 }
 async function loadMature(file) {
   await page('window.__v02Prior=inkbox.world;return true;');
   const { root } = await browser.cdp.send('DOM.getDocument', { depth: 0 });
   const { nodeId } = await browser.cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#inkImportFile' });
   await browser.cdp.send('DOM.setFileInputFiles', { nodeId, files: [file] });
+  await sleep(450);
+  await optionallyClick('#inkConfirmOk');
   await waitFor('return inkbox.world!==window.__v02Prior&&!inkbox.qol.isBusy("inkBtnImport");', 'formal mature exact checkpoint import', 45000);
   await pause();
 }
@@ -196,6 +252,65 @@ async function playMature() {
     pass('成熟三界旧卷眼图、切界、天宪、存读和续玩', { ...facts, ...saved });
   }
 }
+async function playNaturalObservation() {
+  await optionallyClick('#inkCreationMenu.on .g2-creation__close');
+  for (const age of [10,30]) {
+    const file = path.join(sampleRoot,`two-sects-tide-${age}y-v11.json`);
+    await loadMature(file);
+    const inspect = async () => {
+      await openShelf();
+      await click('[data-news-inspect^="law:"]');
+      await waitFor('return document.querySelector("#inkLawJournal details[open] li")!==null;', 'nav opens exact original law');
+      const facts = await page(`const law=inkbox.world.heavenLaws.entries[0],card=document.querySelector('[data-law-id="1"]');
+        return {status:law.status,observations:law.observations,visible:card.innerText,focused:document.activeElement.tagName};`);
+      assert.equal(facts.focused,'SUMMARY');
+      assert.deepEqual(facts.observations.map(row=>row.label),age===10?['start','10y']:['start','10y','30y','ended']);
+      assert.match(facts.visible,/各期为同期观测/);
+      await screenshot('law-'+age+'y');
+      await sleep(700);
+      await browser.key('escape');
+      pass('真推进存档复核 '+age+' 年天宪',facts);
+    };
+    if (age === 30) await recordReading('天宪-三十年回访',inspect);
+    else await inspect();
+  }
+  await loadMature(path.join(sampleRoot,'100y-natural-v11.json'));
+  await recordReading('江沧云-原物回访',async () => {
+    const facts = await page(`const w=inkbox.world,p=w.dead.find(row=>row.id===193);
+      const s=await import('./src/inkbox/io/save.js');
+      window.__readingSnapshot=()=>JSON.stringify(s.serializeWorld(w,{},{runtime:inkbox.captureRuntime()}));
+      window.__readingBefore=window.__readingSnapshot();
+      const a=p.relicRefs.find(a=>a.name==='荒兽契骨');
+      const holder=w.entities.find(e=>e.artifacts?.some(item=>item.id===a.id));
+      const opened=inkbox.g1.open('mortal:'+p.id);
+      return {id:p.id,name:p.name,item:a.id,owner:holder?.id,opened:opened.ok};`);
+    assert(facts.opened);
+    assert.equal(facts.name,'江沧云');
+    await click('#inkPersonDetail [data-g1-action="expand"]');
+    await select('.g1-biography select','artifact');
+    await screenshot('relic-life');
+    await sleep(520);
+    await click(`[data-biography-link$="death-relic:${facts.item}"]`);
+    assert.equal(await page('return document.getElementById("inkInspect").dataset.subjectId;'),String(facts.item));
+    await click('#inkInspect .ink-object-stories > button');
+    await waitFor('return !!document.querySelector("#inkInspect [data-story-key]");','real artifact provenance');
+    await screenshot('relic-trail');
+    await sleep(520);
+    if(facts.owner){
+      await click('#inkInspect [data-inspect-related]');
+      assert.equal(await page('return inkbox.g1.current().identity.id;'),facts.owner);
+      await browser.key('escape');
+      assert.equal(await page('return document.getElementById("inkInspect").dataset.subjectId;'),String(facts.item));
+    }
+    await browser.key('escape');
+    const returned = await page(`return {filter:document.querySelector('.g1-biography select').value,
+      link:document.activeElement.dataset.biographyLink,pure:window.__readingBefore===window.__readingSnapshot()};`);
+    assert.equal(returned.filter,'artifact');
+    assert(returned.link?.endsWith('death-relic:'+facts.item));
+    assert(returned.pure);
+    pass('自然百年档原物回到同一条生平，世界与 G8 完全相同',{...facts,...returned});
+  });
+}
 async function openObservedPerson() {
   await click('#inkGroups [data-group="view"]'); await click('#inkTools [data-tool="inspect"]');
   await click('#r1CanvasArts .r1-arts-close');
@@ -214,13 +329,14 @@ async function openObservedPerson() {
     await select('#inkG1Candidates', option);
     await click('#inkG1OpenCandidate');
   }
-  if (!(await visible('#inkPersonDetail.on [data-eye-anchor]'))) {
+  if (!(await page('return !!inkbox.g1.current();'))) {
     await optionallyClick('#inkInspect.on [data-inspect-related]');
   }
   await waitFor('return !!document.querySelector("#inkPersonDetail.on [data-eye-anchor]");', 'official person card can launch the relationship map');
   const actual = await page('return inkbox.g1.current()?.identity;');
   await measureView('暂停，真实人物命簿打开');
   await optionallyClick('#inkPersonDetail [data-g1-action="watch"]');
+  await click('#inkPersonDetail .g1-character__more > summary');
   await click('#inkPersonDetail [data-eye-anchor]');
   await waitFor('return inkbox.v02.mode==="bonds"&&!document.querySelector("#inkEyeBonds").hidden;', 'pin the observed identity after closing the book');
   await click('#inkEyeBonds summary');
@@ -270,6 +386,7 @@ try {
       return {browser:navigator.userAgent,renderer:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL),calls:gpu?.info.render.calls};`);
     if (run.renderer === 'three') assert(run.engine.calls > 0, 'actual WebGL draw calls');
     if (run.label === 'mature') await playMature();
+    else if (run.label === 'natural-observation') await playNaturalObservation();
     else if (run.label === 'origins') await playOrigins();
     else if (run.label.startsWith('expanse-')) await playExpanse();
     else {
@@ -277,7 +394,8 @@ try {
       const { law } = await activeLaw(run.renderer === 'three' ? 'wane' : 'tide');
       await selectObservation('factions'); await screenshot('factions');
       await selectObservation('qi'); await screenshot('qi');
-      if (run.width === 1366) { await verifyReadOnly(); await playDesktop(law); }
+      if (run.width === 1366) await verifyReadOnly();
+      await playObservation(law);
     }
     run.errors = browser.errors(); assert.deepEqual(run.errors, []);
     run.cleanup = await browser.close(); browser = null;

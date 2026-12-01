@@ -1,8 +1,9 @@
 import { readObjectStories, resolveStoryRef } from '../wanxiang/storyReading.js';
 import { settlementRuinMarkerId } from '../world/settlementIdentity.js';
 import { renderStoryCards } from './storyCardsView.js';
-import { storyRefKey } from '../wanxiang/storyFacts.js';
+import { personRef, storyRefKey } from '../wanxiang/storyFacts.js';
 import { assertLegacyReadAllowed } from '../presentation/readView/committedStore.js';
+import { canAccess } from '../core/mapAccess.js';
 
 // One displayed object per inspector. HUD rebuilds can reattach this snapshot,
 // without querying facts again or growing a history of previously opened cards.
@@ -11,9 +12,25 @@ function readableWorld(world) {
   if (!world) return null;
   try { assertLegacyReadAllowed(world); return world; } catch { return null; }
 }
+export function nearbyPeople(world,place,radius,limit=2) {
+  const result=[];
+  for (const actor of world?.entities || []) {
+    if (!(actor.hp > 0) || !['human','cultivator'].includes(actor.sp) ||
+      Math.hypot(actor.x-place.x,actor.y-place.y)>radius || !canAccess(world,actor.x,actor.y)) continue;
+    const ref=personRef('mortal',actor);
+    if (ref) result.push({ref,name:actor.name || '无名者'});
+    if (result.length === limit) break;
+  }
+  return result;
+}
 
 /** Uses existing inspectors. Every click rechecks identity and map access. */
 export function navigateStoryRef(sb, ref) {
+  const run = () => openStoryRef(sb,ref);
+  return sb.observationNavigation ? sb.observationNavigation.follow(run) : run();
+}
+
+function openStoryRef(sb, ref) {
   const world = readableWorld(sb.world);
   if (!world) return { ok: false, reason: '世界正在结算，请稍后再看。' };
   const resolved = resolveStoryRef(world,ref);
@@ -23,20 +40,19 @@ export function navigateStoryRef(sb, ref) {
     return sb.g1.open(`${current.plane}:${current.id}`,{focus:true});
   }
   if (ref.kind === 'faction') {
-    if (sb.render3d?.active) sb.render3d.renderer.focusOn(resolved.x,resolved.y,{duration:.75},ref.plane);
-    else sb.camera?.focusOn(resolved.x,resolved.y,{zoom:Math.max(sb.camera.zoom,7),duration:.75});
-    sb.focusedSectId=ref.id; sb.dirty=true; return {ok:true};
+    sb.inspectSect(ref.id);
+    return {ok:true};
   }
-  // A carried original is inspected through its actual holder's inventory.
-  if (ref.kind === 'artifact' && resolved.currentRef) {
-    const current = resolved.currentRef;
-    return sb.g1.open(`${current.plane}:${current.id}`,{focus:true});
-  }
-  const pick = ref.kind === 'artifact' ? {kind:'artifact',artifactId:ref.id}
+  const pick = ref.kind === 'artifact' ? {kind:'artifact',artifactId:ref.id,includeCarried:true}
     : ref.kind === 'settlement' ? {kind:'settlement',settlementId:ref.id}
     : ref.kind === 'settlement-ruin' ? {kind:'site',siteId:settlementRuinMarkerId(ref.id)}
     : {kind:'site',siteId:ref.id};
-  return {ok:!!sb.inspectPlaneSubject(ref.plane,pick)};
+  const picked = sb.inspectPlaneSubject(ref.plane,pick);
+  if (picked && ref.kind === 'artifact') {
+    if (sb.render3d?.active) sb.render3d.renderer.focusOn(resolved.x,resolved.y,{duration:.75},ref.plane);
+    else if (ref.plane === 'mortal') sb.camera?.focusOn(resolved.x,resolved.y,{zoom:Math.max(sb.camera.zoom,7),duration:.75});
+  }
+  return {ok:!!picked};
 }
 
 /** Installation is cheap; compiling facts occurs only inside the click handler. */

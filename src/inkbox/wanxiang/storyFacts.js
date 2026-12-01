@@ -7,7 +7,31 @@ export const storyPlane = (world, plane = 'mortal') => plane === 'mortal' ? worl
 export const validStoryDay = day => Number.isFinite(day) && day >= 0;
 const text = value => String(value ?? '').slice(0, 480);
 const positive = n => Number.isSafeInteger(n) && n > 0;
-export const personIdentitySince = entity => validStoryDay(entity?.possessedBy?.day) ? entity.possessedBy.day : null;
+export const personIdentitySince = entity => validStoryDay(entity?.possessedBy?.day) ? entity.possessedBy.day
+  : entity?.fate && validStoryDay(entity.identitySince) ? entity.identitySince : null;
+
+/** Artifact counters are realm-local; transit re-registers an item on entry. */
+export function findStoryArtifact(world,ref) {
+  const residence=storyPlane(world,ref.plane);
+  if (!residence) return {reason:'原位面没有保留'};
+  const matches=[];
+  for (const artifact of residence.artifacts || [])
+    if (artifact?.id === ref.id) matches.push({artifact,holder:null});
+  for (const holder of residence.entities || [])
+    for (const artifact of holder.artifacts || [])
+      if (artifact?.id === ref.id) matches.push({artifact,holder});
+  if (!matches.length) return {reason:'原物已不在该位面目录，跨界或朽坏情况失考'};
+  if (matches.length !== 1) return {reason:'原物归属记录不唯一'};
+  const result=matches[0];
+  for (const plane of ['mortal','upper','nether']) {
+    if (plane===ref.plane) continue;
+    const other=storyPlane(world,plane);
+    if (other?.artifacts?.includes(result.artifact)
+      || other?.entities?.some(person => person.artifacts?.includes(result.artifact)))
+      return {reason:'原物归属记录不唯一'};
+  }
+  return result;
+}
 
 // sourceOrder is a read-side position in an official ordered history, never a
 // fabricated cross-source timestamp. Keys break ties without implying causality.
@@ -74,8 +98,7 @@ export function storyPerson(world, ref) {
   if ((ref.identitySince ?? null) !== personIdentitySince(e))
     return { ...missing, status:'identity-unproven',reason:'原身体已换主，不能将旧引用连到当前人物' };
   const expected = ref.incarnation;
-  // Dead snapshots deliberately do not preserve incarnation. They can attest
-  // death of this ID, but cannot authorize a jump to a new body.
+  // Older death snapshots may only attest the death of this numeric ID.
   if (expected != null && (e.incarnation == null ? expected !== 1 || r.status === 'dead'
     : e.incarnation !== expected)) return { ...missing, status: 'identity-unproven', reason: '本世身份无法与此来源核对' };
   const alive = e.hp > 0 && !e._ascended && r.accessible === true;

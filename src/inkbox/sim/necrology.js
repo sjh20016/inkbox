@@ -317,6 +317,13 @@ export function rememberDead(world, entity, fate = 'dead') {
     epitaph: makeEpitaph(logRows, { name, level, cause, place }),
     importance: recordImportance(level, sectName, clanName, logRows.length, ascended),
   };
+  record.incarnation = entity.incarnation ?? 1;
+  record.identitySince = entity.possessedBy?.day ?? null;
+  // Older records may only quote a name. Exact references come from the
+  // departing person's actual inventory, before death moves its contents.
+  const relics = (entity.artifacts || []).filter(item => item?.ownerId === entity.id
+    && Number.isSafeInteger(item.id) && item.id > 0).slice(0,RELICS_CAP);
+  if (relics.length) record.relicRefs = relics.map(item => ({id:item.id,name:item.name || '无名原物'}));
 
   list.push(record);
   ledger.total += 1;

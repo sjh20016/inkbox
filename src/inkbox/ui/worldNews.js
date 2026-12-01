@@ -1,8 +1,8 @@
 // 天机近讯：低频、只读的正式世界事实摘要。没有模拟时钟、写入或随机数。
-import { watchRows, WATCH_MAJOR_KINDS } from '../sim/watch.js';
+import { watchRows, latestWatchChange } from '../sim/watch.js';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const when = day => `第 ${Math.floor(Math.max(0, day) / 360) + 1} 年 ${Math.floor((Math.max(0, day) % 360) / 30) + 1} 月`;
-const kindNames = { breakthrough: '破境', war: '战事', tribulation: '天劫', death: '陨落', ascend: '飞升', sect: '宗门', crisis: '山河异动', reincarn: '轮回', artifact: '法宝', 'artifact-found': '遗物现世', 'site-success': '机缘有主' };
+const kindNames = { breakthrough: '破境', war: '战事', tribulation: '天劫', death: '陨落', ascend: '飞升', 'thunder-ascend':'天雷飞升', sect: '宗门', crisis: '山河异动', reincarn: '轮回', artifact: '法宝', 'artifact-found': '遗物现世', 'site-success': '机缘有主' };
 const rank = kind => ['death','war','tribulation','crisis'].includes(kind) ? '山河警讯' : ['breakthrough','ascend','artifact-found','site-success'].includes(kind) ? '命数转折' : '世间近事';
 const STORAGE_KEY = 'inkbox.v02.worldNews.enabled';
 const DISPLAY_LIMIT = 3;
@@ -11,7 +11,7 @@ const directPosition = row => Number.isFinite(row.x) && Number.isFinite(row.y)
   ? { type: 'position', x: row.x, y: row.y, plane: row.plane || 'mortal' } : null;
 function safeGet(doc) { try { return doc.defaultView?.localStorage?.getItem(STORAGE_KEY) !== 'false'; } catch { return true; } }
 function safeSet(doc, value) { try { doc.defaultView?.localStorage?.setItem(STORAGE_KEY, String(value)); } catch {} }
-export function readWorldNews(world, hidden = new Set()) {
+export function readWorldNews(world, hidden = new Set(), limit = DISPLAY_LIMIT) {
   const all = [];
   for (const row of [...(world?.milestones || []).slice(-72), ...(world?.chronicle || []).slice(-72)]) {
     if (!row || !Number.isFinite(row.day)) continue;
@@ -22,13 +22,16 @@ export function readWorldNews(world, hidden = new Set()) {
     const id = String(row.id ?? row.eventId ?? `${kind}:${row.day}:${text}`);
     all.push({ id: `${kind}:${id}`, day: row.day, kind, text, place: row.place || row.location || '', plane: row.plane || 'mortal', severity: rank(kind), ref: row.ref || directPosition(row) });
   }
-  const unique = new Map(); for (const row of all) unique.set(row.id, row);
+  const unique = new Map();
+  for (const row of all) if (!unique.has(row.id) || row.ref?.kind === 'person') unique.set(row.id,row);
   const rows = [...unique.values()].sort((a,b) => b.day-a.day || a.id.localeCompare(b.id));
   // Formal heaven-law lifecycle records; observations are evidence, not causal attribution.
   for (const law of (world?.heavenLaws?.entries || []).slice(-8).reverse()) {
-    const day = law.endedDay ?? law.startedDay; if (!Number.isFinite(day)) continue;
-    const state = law.status === 'active' ? '已施行' : law.status === 'expired' ? '已届期' : '已收回';
-    rows.push({ id:`law:${law.id}:${law.status}`, day, kind:'law', severity:'天宪', text:`${state}天宪「${law.type === 'tide' ? '灵潮复苏' : '灵机衰世'}」，中心（${law.x}, ${law.y}），半径 ${law.radius} 格。`, ref:{type:'law',id:law.id,x:law.x,y:law.y} });
+    const sample = law.observations?.at(-1);
+    const day = law.endedDay ?? sample?.day ?? law.startedDay; if (!Number.isFinite(day)) continue;
+    const state = law.status === 'expired' ? '已届期' : law.status === 'ended' ? '已收回'
+      : sample?.label === '10y' ? '十年观察已记' : sample?.label === '30y' ? '三十年观察已记' : '已施行';
+    rows.push({ id:`law:${law.id}`, noticeKey:`law:${law.id}:${law.status}:${sample?.label || 'start'}`, day, kind:'law', severity:'天宪', text:`${state} · ${law.type === 'tide' ? '灵潮复苏' : '灵机衰世'}（${law.x}, ${law.y}）`, ref:{type:'law',id:law.id,x:law.x,y:law.y} });
   }
   // Hand-written receipts have durable IDs and explicit target identities.
   const journal = world?.journal;
@@ -59,21 +62,39 @@ export function readWorldNews(world, hidden = new Set()) {
     rows.push({id:`receipt:${receipt.id}:${day}`,day,kind:'receipt',severity:'天道落笔',text,ref,receiptId:receipt.id,watchRef});
   }
   // Watch facts are resolved by the official identity resolver; never match names.
+  const watchedDeaths = new Set();
   for (const row of (Array.isArray(world?.watch) ? watchRows(world) : []).slice(0, 12)) {
     const entity=row.entity || row.dead || row.upper || row.ghost, key=row.entry?.key;
     if (!entity || !key) continue;
-    for (const fact of (entity.log || []).slice(-8)) {
-      if (!WATCH_MAJOR_KINDS.has(fact.kind) || !Number.isFinite(fact.day)) continue;
-      rows.push({id:`watch:${key}:${fact.kind}:${fact.day}`,day:fact.day,kind:fact.kind,severity:'记挂有变',text:fact.text || `${entity.name}：${kindNames[fact.kind] || fact.kind}。`,ref:{type:'person',key,id:entity.id,name:entity.name},watchKey:key});
+    const since = row.entry.lastReadDay ?? row.entry.addedDay ?? -1;
+    const fact = latestWatchChange(row);
+    if (!fact || fact.day <= since) continue;
+    if (fact.terminal) {
+      rows.push({id:`watch-state:${key}:${row.state}:${fact.day}`,day:fact.day,kind:'watch-state',severity:'记挂有变',text:`记挂的${entity.name || '人物'}：${row.label}。`,ref:{type:'person',key,id:entity.id,name:entity.name},watchKey:key});
+      if (row.dead) watchedDeaths.add(row.dead.id);
+    } else {
+      rows.push({id:`watch:${key}:${fact.key || fact.kind}:${fact.day}`,day:fact.day,kind:fact.kind,severity:'记挂有变',
+        text:fact.text || `${entity.name}：${kindNames[fact.kind] || fact.kind}。`,ref:{type:'person',key},watchKey:key});
     }
-    const changedDay = row.dead?.died ?? row.upper?.day ?? row.ghost?.ghostOf?.deathDay;
-    if (row.state !== 'alive' && row.state !== 'unknown' && Number.isFinite(changedDay))
-      rows.push({id:`watch-state:${key}:${row.state}`,day:changedDay,kind:'watch-state',severity:'记挂有变',text:`记挂的${entity.name || '人物'}：${row.label}。`,ref:{type:'person',key,id:entity.id,name:entity.name},watchKey:key});
+  }
+  const namedDeaths = new Set(rows.filter(row => row.kind==='death' && row.ref?.kind==='person').map(row => row.ref.id));
+  for (const record of (world?.dead || []).slice(-12)) {
+    if (record.fate !== 'dead' || !Number.isSafeInteger(record.id) || !Number.isFinite(record.died) ||
+      record.died < world.day-1080 || watchedDeaths.has(record.id) || namedDeaths.has(record.id)) continue;
+    rows.push({id:`death-record:${record.id}:${record.died}`,day:record.died,kind:'death',severity:'人物转折',
+      text:`${record.name || '无名者'}离世${record.place ? ' · '+record.place : ''}`,
+      ref:{type:'deceased',id:record.id,day:record.died}});
   }
   const deduped=new Map(); for(const item of rows) deduped.set(item.id,item);
   const priority = item => item.watchKey ? 0 : item.receiptId ? 1 : item.severity === '天宪' ? 2 : 3;
-  return [...deduped.values()].filter(row => !hidden.has(row.id))
-    .sort((a,b)=>priority(a)-priority(b)||b.day-a.day||a.id.localeCompare(b.id)).slice(0,DISPLAY_LIMIT);
+  const seen = new Set();
+  return [...deduped.values()].filter(row => !hidden.has(row.noticeKey || row.id))
+    .sort((a,b)=>priority(a)-priority(b)||b.day-a.day||a.id.localeCompare(b.id))
+    .filter(row => {
+      const key = JSON.stringify([row.kind,row.day,row.text,row.plane || 'mortal']);
+      if (seen.has(key)) return false;
+      seen.add(key); return true;
+    }).slice(0,limit);
 }
 
 export function interpretNews(item) {
@@ -90,15 +111,18 @@ export function interpretNews(item) {
 export function createWorldNews(sandbox, doc = document, options = {}) {
   const element = doc.createElement('section'); element.className = 'v02-world-news'; element.setAttribute('aria-label','天机近讯');
   let world = null, dismissed = new Set(), lastSig = '', enabled=safeGet(doc), lastUpdate=0;
+  let expanded=false, visible=[];
   const onClick = event => {
-    const button = event.target.closest('[data-news-dismiss], [data-news-inspect], [data-news-watch], [data-news-toggle]'); if (!button) return;
+    const button = event.target.closest('[data-news-dismiss], [data-news-inspect], [data-news-watch], [data-news-toggle], [data-news-more], [data-news-refresh]'); if (!button) return;
     if (button.dataset.newsToggle != null) { enabled=!enabled; safeSet(doc,enabled); update(true); return; }
+    if (button.dataset.newsMore != null) { expanded=!expanded; update(true); return; }
+    if (button.dataset.newsRefresh != null) { update(true); return; }
     if (button.dataset.newsDismiss) {
       if (dismissed.size >= DISMISSED_LIMIT) dismissed.delete(dismissed.values().next().value);
       dismissed.add(button.dataset.newsDismiss); update(true); return;
     }
     if (sandbox?.world !== world || sandbox.committedAuthorityAvailable?.() === false) return;
-    const row = readWorldNews(world, dismissed).find(item => item.id === (button.dataset.newsInspect || button.dataset.newsWatch));
+    const row = visible.find(item => item.id === (button.dataset.newsInspect || button.dataset.newsWatch));
     if (!row) { sandbox.notify?.('此条近讯已移出当前记录。'); return; }
     if (button.dataset.newsInspect) options.onInspect?.(row);
     else if (row.watchKey || row.watchRef) options.onWatch?.(row);
@@ -107,17 +131,24 @@ export function createWorldNews(sandbox, doc = document, options = {}) {
   function update(force = false) {
     const now=Date.now(); if(!force&&now-lastUpdate<2500)return; lastUpdate=now;
     const nextWorld = sandbox?.world;
-    if (nextWorld !== world) { world = nextWorld; dismissed.clear(); lastSig = ''; }
-    const news = enabled ? readWorldNews(world, dismissed) : [];
-    const sig = JSON.stringify([enabled, news]);
+    if (nextWorld !== world) { world = nextWorld; dismissed.clear(); lastSig = ''; expanded=false; force=true; }
+    const available = enabled ? readWorldNews(world,dismissed,12) : [];
+    const news = available.slice(0,expanded ? 12 : DISPLAY_LIMIT);
+    const sig = JSON.stringify([enabled,expanded,news,available.length]);
     if (!force && sig === lastSig) return;
-    if (!force && doc.activeElement && element.contains?.(doc.activeElement)) return;
+    if (!force && ((doc.activeElement && element.contains?.(doc.activeElement)) || options.defer?.())) {
+      const refresh=element.querySelector?.('[data-news-refresh]');
+      if (refresh) refresh.hidden=false;
+      return;
+    }
     lastSig = sig;
-    element.innerHTML = `<header><strong>天机近讯</strong><span>卜算子</span><button type="button" data-news-toggle="1">${enabled?'关闭近讯':'开启近讯'}</button></header>`
-      + (news.length ? news.map(row => `<article data-news-id="${esc(row.id)}"><div><b>${esc(row.severity)}</b><time>${esc(when(row.day))}</time></div><p>${esc(row.text)}</p><small>${esc(interpretNews(row))}</small>
-        ${row.ref || row.place ? `<button type="button" data-news-inspect="${esc(row.id)}">循迹检视</button>` : '<small>原位置失考</small>'}
+    visible=news;
+    element.innerHTML = `<header><strong>天机近讯</strong><button type="button" data-news-refresh="1" hidden>有新事</button><button type="button" data-news-toggle="1">${enabled?'关闭近讯':'开启近讯'}</button></header>`
+      + (news.length ? news.map(row => `<article data-news-id="${esc(row.id)}"><div><b>${esc(row.severity)}</b><time>${esc(when(row.day))}</time></div><p>${esc(row.text)}</p>
+        ${row.ref || row.place ? `<button type="button" data-news-inspect="${esc(row.id)}">${row.ref?.type === 'law' ? '回访手札' : row.ref?.type === 'deceased' ? '读逝者生平' : '循迹检视'}</button>` : '<small>原位置失考</small>'}
         ${row.watchKey || row.watchRef ? `<button type="button" data-news-watch="${esc(row.id)}">${row.watchKey ? '查看记挂' : '记挂此人'}</button>` : ''}
-        <button type="button" data-news-dismiss="${esc(row.id)}" aria-label="收起此条">收起</button></article>`).join('') : enabled ? '<p class="v02-news-empty">天地暂静，且观其变。</p>' : '');
+        <button type="button" data-news-dismiss="${esc(row.noticeKey || row.id)}" aria-label="收起此条">收起</button></article>`).join('') : enabled ? '<p class="v02-news-empty">天地暂静，且观其变。</p>' : '')
+      + (available.length > DISPLAY_LIMIT ? `<button type="button" data-news-more="1">${expanded ? '只看三条' : '展开更多近讯'}</button>` : '');
   }
   function reset() { dismissed.clear(); lastSig = ''; update(true); }
   function dispose() { element.removeEventListener('click', onClick); element.remove(); world = null; }
