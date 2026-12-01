@@ -32,40 +32,42 @@ export function canvasCharacterCandidates(sb, sx, sy, plane = 'mortal', radius =
 }
 
 export function createSandboxCharacterRuntime(sb, views = {}) {
-  const controller = createCharacterController({ getWorld: () => legacyReady(sb) ? sb.world : null });
-  let token = null, revision = 0, rendered = '', observationSince = null;
-  function draw(force = false) {
+  const controller = createCharacterController({ getWorld: () => legacyReady(sb) ? sb.world : null, brief:true });
+  let token = null, revision = 0, observationSince = null;
+  function draw() {
     if (!legacyReady(sb)) return;
     const current = controller.current();
     if (!current) return;
-    const observation = token && observationSince !== null
-      ? summarizeCharacterObservation(sb.world, token, observationSince) : null;
-    const model = Object.freeze({ ...current, observation });
-    const text = JSON.stringify(model);
-    if (!force && text === rendered) return;
-    rendered = text;
     const expectedToken = token, expectedRevision = revision;
-    views.render?.(sb, model, action => dispatch(action, expectedToken, expectedRevision), { revision: expectedRevision,
+    views.render?.(sb, current, action => {
+      const result = dispatch(action, expectedToken, expectedRevision);
+      if (action.type === 'focus' && result.ok) sb.observationNavigation?.revealMap();
+      return result;
+    }, { revision: expectedRevision,
       onMingpu: action => {
         if (!legacyReady(sb)) return busyResult();
         if(expectedToken!==token || expectedRevision!==revision)return {ok:false,reason:'stale-selection'};
         const result=controller.handleMingpu(action);
         if (result.ok && result.effect?.type === 'story-navigate') return navigateStoryRef(sb,result.effect.ref);
-        if(result.ok && ['enable','commit'].includes(action.type)) { sb.publishCommittedEdit?.(); sb.qol?.markDirty('intervention'); }
-        refresh();return result;
+        if (result.ok && ['enable','commit'].includes(action.type)) {
+          sb.publishCommittedEdit?.();
+          sb.qol?.markDirty('intervention');
+          refresh();
+        }
+        return result;
       } });
   }
   function open(keyOrPick, { focus = false, sinceDay = null } = {}) {
     if (!legacyReady(sb)) return busyResult();
-    const result = controller.select(keyOrPick);
+    const result = controller.select(keyOrPick,{sinceDay});
     if (!result.ok) { close(); sb.notify?.(result.message || '此人已不在当前名录', 2600); return result; }
-    token = result.token; revision += 1; rendered = '';
+    token = result.token; revision += 1;
     observationSince = Number.isFinite(sinceDay) ? sinceDay : null;
     sb.personOpenId = result.viewModel.identity.plane === 'mortal' ? result.viewModel.identity.id : null;
-    draw(true);
+    draw();
     if (focus && result.viewModel.identity.canFocus) dispatch({ type: 'focus', targetKey: result.viewModel.identity.key });
     sb.qol?.noteRecent({ key: result.viewModel.identity.key, kind: 'person', id: result.viewModel.identity.id,
-      name: result.viewModel.identity.name, plane: result.viewModel.identity.plane });
+      name: result.viewModel.identity.name, plane: result.viewModel.identity.plane, location:{token,sinceDay:observationSince} });
     sb.refreshRecent?.();
     return result;
   }
@@ -84,7 +86,11 @@ export function createSandboxCharacterRuntime(sb, views = {}) {
       sb.dirty = true;
     } else if (effect?.type === 'export') sb.downloadText?.(effect.filename, effect.text);
     else if (effect?.type === 'show-relations') views.relations?.(sb, effect);
-    if (action.type === 'close') { close(); return result; }
+    if (action.type === 'close') {
+      close();
+      sb.observationNavigation?.back();
+      return result;
+    }
     if (action.type === 'watch') { sb.qol?.markDirty('watch'); sb.refreshWatch?.(); }
     if (action.type === 'edict') {
       sb.qol?.markDirty('intervention');
@@ -102,7 +108,7 @@ export function createSandboxCharacterRuntime(sb, views = {}) {
     return model;
   }
   function close() {
-    controller.close(); token = null; revision += 1; rendered = ''; observationSince = null;
+    controller.close(); token = null; revision += 1; observationSince = null;
     views.hide?.(sb); sb.personOpenId = null;
   }
   function choose(candidate) {
@@ -126,6 +132,13 @@ export function createSandboxCharacterRuntime(sb, views = {}) {
     return true;
   }
   return { open, dispatch, refresh, close, reset: close, inspectCanvas, choose,
+    location: () => token ? {token,sinceDay:observationSince} : null,
+    restoreLocation(location) {
+      if (!legacyReady(sb) || !location?.token) return false;
+      const previous=location.token, resolved=resolveCharacter(sb.world,previous.key,{token:previous});
+      if (!resolved.ok || !resolved.entity) return false;
+      return open(previous.key,{sinceDay:location.sinceDay}).ok;
+    },
     current: () => legacyReady(sb) ? controller.current() : null, resolve: key => legacyReady(sb) ? resolveCharacter(sb.world, key) : null,
     summary: () => legacyReady(sb) && token && observationSince !== null ? summarizeCharacterObservation(sb.world, token, observationSince) : null,
     destroy() { close(); controller.destroy(); } };

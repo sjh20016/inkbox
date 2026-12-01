@@ -97,19 +97,29 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
     throw new TypeError("createCharacterCardView requires a DOM root");
   }
   const doc = root.ownerDocument;
+  const compact = typeof onMingpu === 'function';
   const card = node(doc, "section", "g1-character");
+  if (compact) card.className += ' g1-character--compact';
   card.setAttribute("aria-label", "人物命簿");
 
   const header = node(doc, "header", "g1-character__header");
   const top = node(doc, "div", "g1-character__eyebrow-row");
-  top.append(node(doc, "span", "g1-character__eyebrow", "坐天观井  /  人物命簿"));
+  if (!compact) top.append(node(doc, "span", "g1-character__eyebrow", "坐天观井  /  人物命簿"));
   const tools = node(doc, "div", "g1-character__tools");
   const watch = command(doc, "记挂", "watch");
-  const focus = command(doc, "寻踪", "focus");
+  const focus = command(doc, compact ? "定位" : "寻踪", "focus");
   const exportButton = command(doc, "传记", "export");
-  const close = command(doc, "收起", "close");
-  const expand = command(doc, "展开命簿", "expand");
-  tools.append(watch, focus, exportButton, expand, close);
+  const close = command(doc, compact ? "返回" : "收起", "close");
+  const expand = command(doc, compact ? "看生平" : "展开命簿", "expand");
+  const archive = command(doc, "档案", "archive");
+  if (compact) {
+    const more = node(doc,'details','g1-character__more');
+    const secondary = node(doc,'div','g1-character__secondary');
+    secondary.dataset.characterSecondary='yes';
+    secondary.append(archive,close);
+    more.append(node(doc,'summary','g1-character__tool','更多'),secondary);
+    tools.append(watch,focus,expand,more);
+  } else tools.append(watch,focus,exportButton,expand,close);
   top.append(tools);
   const profile = node(doc, "div", "g1-character__profile");
   const portraitRoot = node(doc, "div", "g1-character__portrait-root");
@@ -123,7 +133,8 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
   const summary = node(doc, "p", "g1-character__summary");
   identityDetails.append(row, realm, summary);
   profile.append(portraitRoot, identityDetails);
-  header.append(top, profile);
+  header.append(...(compact ? [profile] : [top,profile]));
+  const turns = node(doc, "dl", "g1-character__turns");
 
   const growth = node(doc, "section", "g1-character__growth");
   const growthHead = node(doc, "div", "g1-character__growth-heading");
@@ -196,9 +207,10 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
   pages.history.append(relations, relationsAction);
 
   const footer = node(doc, "footer", "g1-character__footer", "观其所历，不代其所行");
-  card.append(header, growth, tabs, body, footer);
+  if (compact) card.append(header,turns,top);
+  else card.append(header, growth, tabs, body, footer);
   root.replaceChildren(card);
-  const mingpu = createMingpuView(root, {request:onMingpu});
+  const mingpu = createMingpuView(root, {request:onMingpu,projection:onMingpu,onAction});
 
   let model = null;
   let activeTab = "overview";
@@ -206,6 +218,10 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
   let disposed = false;
 
   function showTab(id, resetScroll = true) {
+    if (compact) {
+      mingpu.open(({overview:'fate',cultivation:'practice',fate:'edit',history:'bonds'})[id] || id);
+      return;
+    }
     if (!pages[id]) return;
     activeTab = id;
     for (const key of Object.keys(pages)) {
@@ -241,6 +257,7 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
     if (!button || !card.contains(button) || button.disabled) return;
     const type = button.dataset.g1Action;
     if (type === "expand") { mingpu.open(); return; }
+    if (type === "archive") { mingpu.open('fate'); return; }
     if (type === "tab") {
       showTab(button.dataset.tab);
       return;
@@ -273,7 +290,7 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
     const nextKey = next?.identity.key || null;
     if (nextKey !== currentKey) {
       currentKey = nextKey;
-      showTab("overview");
+      if (!compact) showTab("overview");
     }
     model = next;
     mingpu.render(next);
@@ -287,6 +304,24 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
     put(name, readable(identity.name, "无名之人"));
     put(status, statusLabel(identity.status));
     put(realm, readable(info.realm, "境界未载"));
+    if (compact) {
+      put(realm, [info.realm,next?.location].filter(Boolean).join(' · '));
+      const current = [info.affiliation, info.ageText, next?.health?.hpText,
+        next?.health?.state === 'recovering' ? next.health.restText : null].filter(Boolean);
+      put(summary, current.join(' · '));
+      const latest = next?.latest;
+      const turn = latest ? `第 ${Math.floor(latest.day)} 日 · ${latest.text}` : '暂无保留记录';
+      syncPairs(doc, turns, [{label:'最近转折',value:turn},
+        {label:'记挂以来',value:next?.since == null ? '可记挂此人以便回访'
+          : latest?.day > next.since ? turn : '近期暂无保留的新事'}]);
+      watch.disabled = permissions.canWatch !== true;
+      watch.title = readable(permissions.watchDisabledReason, "");
+      watch.dataset.active = String(Boolean(next?.watched));
+      put(watch, next?.watched ? "已记挂" : "记挂");
+      focus.hidden = permissions.canFocus !== true;
+      expand.disabled = archive.disabled = !next || permissions.canExport !== true;
+      return;
+    }
     put(summary, [info.ageText, info.lifespanText, info.affiliation, info.stateText]
       .filter(value => value !== undefined && value !== null && value !== "")
       .map(value => String(value)).join(" · ") || "生平尚待考录");
@@ -353,7 +388,7 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
     card.removeEventListener("keydown", onKeydown);
     card.remove();
   }
-  showTab("overview");
-  return { render, destroy, showTab };
+  if (!compact) showTab("overview");
+  return { render, destroy, showTab, readingState:mingpu.readingState, openReading:mingpu.open, closeReading:mingpu.close };
 }
 createCharacterCardView.nextId = 0;

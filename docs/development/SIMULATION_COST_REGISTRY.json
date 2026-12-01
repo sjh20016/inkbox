@@ -309,7 +309,7 @@
     },
     {
       "path": "src/inkbox/g1/sandboxRuntime.js",
-      "sha256": "817fc558fbb195f1aafa032169cdc7542a2acfd009c5e0987b62b420036f1ec1",
+      "sha256": "dfc5e8cc8de1d74b9322959937f1635e88a92c5c44f524537779046c0b4fdc03",
       "cardId": "e2ra2-committed-boundary",
       "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
     },
@@ -327,7 +327,7 @@
     },
     {
       "path": "src/inkbox/ui/railPanels.js",
-      "sha256": "121496378e807bbe41a454301735353ae7092ae5524d5687188657a9a300a5c8",
+      "sha256": "4499e961247077460afb817a178d5a4e4f6a3c7ed93ae861b8ca5ecd8fbcd3f0",
       "cardId": "e2ra2-committed-boundary",
       "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
     },

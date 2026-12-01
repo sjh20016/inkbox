@@ -17,6 +17,8 @@ class Element {
     this.parentNode = null; this.dataset = {}; this.style = {}; this.attributes = {};
     this.listeners = new Map(); this.hidden = false; this.disabled = false;
     this.className = ""; this._text = ""; this.scrollTop = 0;
+    const classes = new Set();
+    this.classList = {add:key=>classes.add(key),remove:key=>classes.delete(key),contains:key=>classes.has(key)};
   }
   set textContent(value) {
     for (const item of this.children) item.parentNode = null;
@@ -35,6 +37,12 @@ class Element {
   replaceChildren(...items) {
     for (const child of this.children) child.parentNode = null;
     this.children = []; this._text = ""; this.append(...items);
+  }
+  insertBefore(item, before) {
+    if (!before) { this.append(item); return; }
+    item.remove();
+    this.children.splice(this.children.indexOf(before), 0, item);
+    item.parentNode=this;
   }
   remove() {
     if (!this.parentNode) return;
@@ -89,13 +97,21 @@ function host(world) {
   sb.g1 = createSandboxCharacterRuntime(sb, { render(...args) { snapshots.push(args[1]); showPersonCardPanel(...args); }, hide: hidePersonCardPanel, relations: showCharacterRelationsPanel });
   return { sb, events, snapshots };
 }
-check('actual host uses four-tab pure VM, patches same selection and destroys old listeners on reselect/close', () => {
+check('actual host shows one biography entry, retains its reading state and destroys old actions', () => {
   const { world, entity } = fixture(861); const { sb } = host(world), key = 'mortal:' + entity.id;
+  world.record('赴山中洞府，重伤而出。','site',entity);
   sb.g1.open(key); assert.equal(panel.dataset.characterKey, key);
-  const card = panel.children[0], tabs = actions(panel, 'tab'); assert.equal(tabs.length, 4);
-  tabs[3].click(); const body = match(panel, x => x.className === 'g1-character__body')[0]; body.scrollTop = 55;
+  const card = panel.children[0];
+  assert.equal(actions(panel,'expand').length,1);
+  assert.equal(actions(panel,'tab').length,0,'the quick card has no duplicate history tabs');
+  assert(!Object.hasOwn(sb.g1.current().mingpu,'catalog'));
+  actions(panel,'expand')[0].click();
+  const body = match(panel, x => x.className === 'g1-mingpu__body')[0];
+  const entry = match(panel,x=>x.dataset.biographyKey)[0]; assert.ok(entry);
+  body.scrollTop = 55;
   world.day++; entity.exp++; sb.g1.refresh(); assert.equal(panel.children[0], card); assert.equal(body.scrollTop, 55);
-  assert.equal(tabs[3].getAttribute('aria-selected'), 'true'); assert.match(panel.textContent, /残卷.*不能视为完整一生/);
+  assert.equal(match(panel,x=>x.dataset.biographyKey)[0],entry);
+  assert.match(panel.textContent,/人物日志 [1-9] 条/);
   const oldWatch = actions(panel, 'watch')[0]; sb.g1.open(key); assert.notEqual(panel.children[0], card);
   assert.equal(card.listeners.get('click').size, 0); const before = snapshot(world); oldWatch.click(); assert.equal(snapshot(world), before);
   actions(panel, 'watch')[0].click(); assert.equal(sb.g1.current().watched, true);
@@ -171,7 +187,10 @@ check('map expansion rechecks World and exact stage then uses existing mutation/
 });
 check('actual retained DOM command rejects replaced identity and World without touching either simulation', () => {
   const { world, entity } = fixture(865), { sb } = host(world), key = 'mortal:' + entity.id;
-  sb.g1.open(key); const oldEdict = actions(panel, 'edict')[0];
+  sb.g1.open(key);
+  actions(panel,'archive')[0].click();
+  match(panel,node=>node.getAttribute('role')==='tab' && node.textContent==='改命')[0].click();
+  const oldEdict = actions(panel, 'edict')[0];
   const replacement = { ...entity }; world.entities[world.entities.indexOf(entity)] = replacement;
   const before = snapshot(world); oldEdict.click(); assert.equal(snapshot(world), before); assert.equal(panel.children.length, 0);
   sb.g1.open(key); const oldWatch = actions(panel, 'watch')[0];
@@ -185,8 +204,9 @@ check('formal Life death followed by watch-row opening displays reliable death n
   entity.hp = 0; world.day = 20; life.onDeath(entity);
   world.entities.splice(world.entities.indexOf(entity), 1);
   openWatchRowPanel(sb, key);
-  const vm = snapshots.at(-1), observation = vm.observation;
-  assert.equal(vm.identity.status, 'dead'); assert.equal(vm.history.some(row => row.kind === 'death'), false);
+  const vm = snapshots.at(-1), observation = sb.g1.summary();
+  assert.equal(vm.identity.status, 'dead');
+  assert.equal(world.dead.find(row=>row.id===entity.id).log.some(row=>row.kind==='death'),false);
   assert.equal(world.watch[0].lastReadDay, 20);
   assert.ok(observation.events.some(row => row.kind === 'death' && row.day === 20 && row.text === '逝者名录：殁'));
   assert.equal(observation.sinceDay, 0); assert.equal(observation.throughDay, 20); assert.equal(observation.coverage.complete, false);
@@ -197,16 +217,15 @@ check('formal Life death followed by watch-row opening displays reliable death n
     assert.ok(Object.isFrozen(value)); for (const child of Object.values(value)) checkSnapshot(child);
   }
   checkSnapshot(vm);
-  actions(panel, 'tab')[3].click();
-  const news = match(panel, x => x.className === 'g1-character__observation')[0];
-  assert.equal(news.hidden, false); assert.match(news.textContent, /记挂近况/);
-  assert.match(news.textContent, /第 0 日至第 20 日/); assert.match(news.textContent, /第 20 日逝者名录：殁/);
-  assert.match(news.textContent, /不是完整生平/);
-  const body = match(panel, x => x.className === 'g1-character__body')[0]; body.scrollTop = 45;
+  assert.equal(vm.since,0); assert.equal(vm.latest.day,20);
+  assert.match(vm.latest.text,/殁/);
+  actions(panel,'expand')[0].click();
+  const body = match(panel,x=>x.className==='g1-mingpu__body')[0]; body.scrollTop=45;
   world.day = 21; sb.g1.refresh(); assert.equal(body.scrollTop, 45);
-  assert.match(news.textContent, /第 0 日至第 21 日/);
+  assert.equal(sb.g1.summary().throughDay,21);
   sb.g1.close(); sb.g1.open(key);
-  assert.equal(match(panel, x => x.className === 'g1-character__observation')[0].hidden, true);
+  assert.equal(sb.g1.current().since,20);
+  assert.match(panel.textContent,/近期暂无保留的新事/);
   sb.g1.close();
 });
 check('guide card collapses/reopens with one persistent listener and no World/log/dirty/RNG changes', () => {

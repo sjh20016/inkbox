@@ -52,7 +52,7 @@ import { environmentPointVisible } from '../g2/environmentObservationRuntime.js'
 import { upperEcoStats } from '../world/planes.js';
 import {
   WATCH_CAP, watchRows, ensureWatch,
-  resolveWatch, markWatchRead, markAllWatchRead, watchNewsCount,
+  resolveWatch, markWatchRead, markAllWatchRead, watchNewsCount, latestWatchChange,
 } from '../sim/watch.js';
 import {
   busanziRecent, busanziTierName, busanziNextStep,
@@ -60,6 +60,7 @@ import {
 import { relationGraphSvg, RELATION_GRAPH_MAX } from '../render/relationGraph.js';
 import { spawnFocusPulse } from '../render/overlayLayer.js';
 import { listSlots } from '../io/save.js';
+import { readObserveEcho } from '../sim/observeEcho.js';
 import {
   UI_PREFS_KEY, LIST_FOLD_LIMIT, foldRows, foldMoreLabel,
   FOLD_COLLAPSE_LABEL, sanitizeUiPrefs, serializeUiPrefs, withSectionCollapsed,
@@ -612,7 +613,8 @@ export function showPersonCardPanel(sb, model, onAction, { revision, onMingpu } 
   if (state && (state.panel !== panel || state.key !== model.identity.key || state.revision !== revision)) {
     state.action = null; state.view.destroy(); characterViews.delete(sb); state = null;
   }
-  if (!state) {
+  const selected = !state;
+  if (selected) {
     state = { panel, key: model.identity.key, revision, action: onAction, view: null };
     state.view = createCharacterCardView(panel, { onAction: action => state.action?.(action), onMingpu: action => state.mingpu?.(action) });
     characterViews.set(sb, state);
@@ -625,6 +627,7 @@ export function showPersonCardPanel(sb, model, onAction, { revision, onMingpu } 
   sb.journal?.appendPersonActions(panel, model.identity);
   sb.v02?.appendPersonLink(panel, model.identity);
   panel.classList.add('on');
+  if (selected) sb.observationNavigation?.showPerson(state.view);
 }
 export function showCharacterChoicesPanel(sb, candidates, choose) {
   if (!legacyPanelReady(sb)) return;
@@ -639,7 +642,9 @@ export function showCharacterChoicesPanel(sb, candidates, choose) {
       + ' · #' + candidate.id + '</option>').join('') + '</select>'
     + '<button class="btn" id="inkG1OpenCandidate" style="margin:0 10px 10px">查看此人</button>';
   panel.classList.add('on');
-  $('inkInspectClose').addEventListener('click', () => panel.classList.remove('on'));
+  $('inkInspectClose').addEventListener('click', () => {
+    if (!sb.observationNavigation?.back()) panel.classList.remove('on');
+  });
   $('inkG1OpenCandidate').addEventListener('click', () => {
     if (!legacyPanelReady(sb)) return;
     if (choose(candidates[Number($('inkG1Candidates').value)]).ok) panel.classList.remove('on');
@@ -736,7 +741,10 @@ export function refreshWatchPanel(sb) {
   const box = $('inkWatch');
   const world = sb.world;
   if (!box || !world) return;
-  const rows = watchRows(world);
+  const rows = watchRows(world).map(row => {
+    const change=latestWatchChange(row);
+    return {...row,change,unread:!!change && change.day > (row.entry.lastReadDay ?? row.entry.addedDay ?? -1)};
+  }).sort((a,b) => Number(b.unread)-Number(a.unread) || (b.change?.day ?? -1)-(a.change?.day ?? -1));
   const count = $('inkWatchCount');
   // Q14：标题上的数字。有未读时是**未读人数**（`记挂 · 3`），
   // 没有未读时退回「记挂了几个人」——否则玩家会以为自己的列表被清空了。
@@ -748,7 +756,9 @@ export function refreshWatchPanel(sb) {
   if (dot) dot.style.display = unread > 0 ? '' : 'none';
   const { expanded, hidden } = foldState(sb, 'watch', rows.length, '人');
   const shown = expanded ? rows : rows.slice(0, LIST_FOLD_LIMIT);
-  setPeriodicMarkup(box, rows.length
+  const place = readObserveEcho(world).focus;
+  const placeName = String(place?.name || '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  setPeriodicMarkup(box, (rows.length
     ? shown.map((r) => {
       const e = r.entry;
       const tags = [];
@@ -763,17 +773,22 @@ export function refreshWatchPanel(sb) {
       const canViewGhost = !!(ghost && sb.environmentObservation
         && environmentPointVisible(sb, 'nether', Math.floor(ghost.x), Math.floor(ghost.y)));
       const ghostAction = canViewGhost ? '<button class="btn" data-watch-ghost>查看幽冥魂</button>' : '';
-      return `<div class="ink-log notable-row" data-watch="${e.key}">`
-        + `<span class="notable-reason">★</span>${e.name}（${tags.join(' · ')}）`
+      const safe = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+      const change = r.change ? `<div class="necro-epitaph">${r.unread ? '有新事 · ' : ''}第 ${Math.floor(r.change.day)} 日 · ${safe(r.change.text)}</div>` : '';
+      return `<div class="ink-log notable-row" data-watch="${safe(e.key)}">`
+        + `<button class="btn" type="button" data-watch-open="${safe(e.key)}">${safe(e.name)} · ${tags.join(' · ')}</button>` + change
         + `${extra}${ghostAction}</div>`;
     }).join('') + foldControl(sb, 'watch', hidden, expanded, '人')
-    : '<div class="ink-empty">尚未记挂任何人。点开一个人物卡，按「☆ 记挂此人」。</div>');
+    : '<div class="ink-empty">打开人物速览即可记挂此人。</div>')
+    + (place ? `<button class="btn" type="button" data-watch-place="${Number(place.settlementId)}">回访地方 · ${placeName}</button>` : ''));
   bindFold(box, sb);
   // 事件委托（同活人榜 / 史册）：面板每 2.5 秒重建 innerHTML，
   // 逐行挂监听会被下一次刷新全部丢掉——而且不报错，只是点了没反应。
   if (!sb.watchBound) {
     box.addEventListener('click', (ev) => {
     if (!legacyPanelReady(sb)) return;
+      const place = ev.target.closest('[data-watch-place]');
+      if (place) { sb.observeEcho?.locate?.(Number(place.dataset.watchPlace)); return; }
       const el = ev.target.closest('[data-watch]');
       if (!el) return;
       if (ev.target.closest('[data-watch-ghost]')) {
@@ -809,6 +824,7 @@ export function refreshWatchPanel(sb) {
  */
 export function watchStateLabel(resolved) {
   if (!resolved) return '已不可考';
+  if (resolved.identityChanged) return '原本世已不可考';
   switch (resolved.state) {
     case 'alive': return '在世';
     case 'possessed': return '异魂占身';
@@ -835,6 +851,12 @@ export function openWatchRowPanel(sb, key) {
   const sinceDay = Number.isFinite(entry.lastReadDay) ? entry.lastReadDay : entry.addedDay;
   markWatchRead(world, key, world.day);
   sb.publishCommittedEdit?.();
+  if (r.identityChanged) {
+    if (r.dead) showDeadBiographyPanel(sb,r.dead.id);
+    else sb.notify?.('原本世已失考。原有记挂仍可在列表查看。');
+    sb.refreshWatch();
+    return;
+  }
   if (sb.g1) { sb.g1.open(key, { sinceDay }); sb.refreshWatch(); return; }   // 点开即已读（红点熄灭）
   if ((r.state === 'alive' || r.state === 'possessed') && r.entity) {
     sb.showPersonCard(r.entity.id);     // 内含 focus + 墨环 + 人物卡
@@ -1392,6 +1414,11 @@ export function refreshRecentPanel(sb) {
     if (!el) return;
     // 键的格式是 `<plane>:<id>`（见 `showPersonCardPanel` 的 `noteRecent`）。
     const key = String(el.dataset.recent);
+    const visit = sb.qol?.recent().find(item => String(item.key) === key);
+    if (visit?.location) {
+      if (!sb.g1?.restoreLocation(visit.location)) sb.notify?.('原人物的本世身份已失考。');
+      return;
+    }
     const at = key.indexOf(':');
     const plane = at < 0 ? 'mortal' : key.slice(0, at);
     const id = Number(key.slice(at + 1));
