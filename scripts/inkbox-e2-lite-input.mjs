@@ -14,9 +14,12 @@ import { CAUSAL_TOOL_IDS, createInterventionOutcome, measureChangedCells } from 
 import { observeToolBefore, observeToolAfter } from '../src/inkbox/sim/toolPresentation.js';
 import { reactToTool } from '../src/inkbox/sim/busanzi.js';
 import { Render3DAdapter } from '../src/inkbox/render3d/Render3DAdapter.js';
+import { VIEW_CLICK_PX } from '../src/inkbox/ui/realmView.js';
 import { readJournal } from '../src/inkbox/sim/journal.js';
 import { readObserveEcho } from '../src/inkbox/sim/observeEcho.js';
 import { serializeWorld } from '../src/inkbox/io/save.js';
+import { worldGeneration } from '../src/inkbox/presentation/readView/index.js';
+import { CommandBridge } from '../src/inkbox/presentation/readView/commandBridge.js';
 
 const source = fs.readFileSync(new URL('../src/inkbox/main.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const from = source.indexOf('  applyTool(isFirst,'), to = source.indexOf('\n  rebuildVillageCache()', from);
@@ -30,7 +33,7 @@ const marker = "    document.addEventListener('visibilitychange', () => {\n     
 const end = source.indexOf(marker, start);
 assert(start > 0 && end > start);
 const bind = new Function('canvas', 'window', 'document', 'CAUSAL_TOOL_IDS', 'createInterventionOutcome',
-  'measureChangedCells', 'withWaterEditBatch', source.slice(start, end + marker.length));
+  'measureChangedCells', 'withWaterEditBatch', 'worldGeneration', 'VIEW_CLICK_PX', source.slice(start, end + marker.length));
 const frameStart = source.indexOf("    if (this.pointer.down && this.pointer.actionKind === 'drag' && this.pointer.inside) {");
 const frameEnd = source.indexOf('    this.autoSaveAccum += dt;', frameStart);
 assert(frameStart > 0 && frameEnd > frameStart);
@@ -51,8 +54,9 @@ function setup(toolId = 'burn', observation = true) {
     qol: { markDirty() {}, syncUndoState() {} }, observeEcho: { refresh() {} },
     refreshChronicle() {}, refreshMilestones() {}, refreshBusanzi() {}, updateCursor() {}, applyTool };
   if (!observation) sb.history.queueToolReceipt = () => {};
+  sb.commandBridge = new CommandBridge(() => sb.world);
   bind.call(sb, canvas, { addEventListener: (name, fn) => windowHandlers.set(name, fn) },
-    { addEventListener() {}, hidden: false }, CAUSAL_TOOL_IDS, createInterventionOutcome, measureChangedCells, withWaterEditBatch);
+    { addEventListener() {}, hidden: false }, CAUSAL_TOOL_IDS, createInterventionOutcome, measureChangedCells, withWaterEditBatch, worldGeneration, VIEW_CLICK_PX);
   return { sb, world, life, rng, handlers, fire(name, x = 16, y = 16) {
     handlers.get(name)?.({ button: 0, pointerId: 1, clientX: x, clientY: y });
   } };
@@ -97,6 +101,19 @@ check('Three uses the same History boundary for a long burn, cancellation and th
   g.sb.applyTool = () => { throw new Error('power failed'); };
   assert.throws(() => bad.commitPowerStroke({ x: 12, y: 12 }), /power failed/);
   assert.equal(readJournal(g.world).receipts.length, 0);
+});
+check('Three click power rejects a drag and dispatches a valid release only once', () => {
+  const f = setup('root'), hit = { plane: 'mortal' };
+  let calls = 0;
+  const adapter = Object.assign(Object.create(Render3DAdapter.prototype), { sandbox: f.sb,
+    mode: 'root', commitPower(actual) { assert.equal(actual, hit); calls++; return true; } });
+  const press = { hit, world: f.world, mode: 'root', id: 1, x: 16, y: 16 };
+  adapter.powerClick = press;
+  assert.equal(adapter.commitPowerClick({ pointerId: 1, clientX: 32, clientY: 16 }), false);
+  adapter.powerClick = press;
+  assert(adapter.commitPowerClick({ pointerId: 1, clientX: 16, clientY: 16 }));
+  assert.equal(adapter.commitPowerClick({ pointerId: 1, clientX: 16, clientY: 16 }), false);
+  assert.equal(calls, 1);
 });
 check('Root click records only actual people and rejects stale picks without a success receipt', () => {
   const f = setup('root');

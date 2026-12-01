@@ -122,8 +122,40 @@ jobs:
       - name: G8 运行时检查点、随机流续接与凡间生息
         run: npm run test:g8
 
+      - name: Wanxiang V0.2 Alpha contracts
+        run: npm run test:wanxiang && npm run test:wanxiang:b && npm run test:wanxiang:c && npm run test:wanxiang:d
+
+      - name: WX-E0 simulation cost admission and regression contracts
+        run: npm run test:wx-e0
+
+      - name: WX-E1 deterministic simulation cost budgets
+        run: npm run test:wx-e1
+
+      - name: WX-E1C current identity and indexed cost ratchet
+        run: npm run test:wx-e1c
+
+      - name: WX-E2R-a synchronous read projection contract
+        run: npm run test:wx-e2ra
+
+      - name: WX-E-M2 opt-in nested wall attribution contract
+        run: npm run test:wx-em2
+      - name: WX-E2R-a.2 committed generations and real synchronous command boundaries
+        run: npm run test:wx-e2ra2
+
+      - name: WX-S1 真实拾章、身份、观察纯度与有界展示
+        run: npm run test:wanxiang:s1
+
+      - name: WX-S1.1 尾声、最新付费回助与证据措辞
+        run: npm run test:wanxiang:s11
+
       - name: E2-Lite 落笔回执、只读行愿与事务存档
         run: npm run test:e2-lite
+
+      - name: 万象归一 V0.1 真实灵脉、赴事、血仇与创世场景
+        run: node scripts/inkbox-v01-powers.mjs && node scripts/inkbox-uni-c-sites.mjs && node scripts/inkbox-uni-b1-feud.mjs
+
+      - name: 天道归位 V0.2 天宪、精确续接、天眼、近讯与因缘
+        run: npm run test:v02
 
       - name: W0.1 真实物种、山林生态、道途活动与存档
         run: npm run test:w01
@@ -210,6 +242,16 @@ jobs:
 
       - name: 构建发布包（自包含，clone 即可跑）
         run: npm run build
+
+      - name: 审计运行包
+        run: npm run test:package
+
+      - name: 保存可游玩运行包
+        uses: actions/upload-artifact@v4
+        with:
+          name: inkbox-runtime
+          path: dist/*.zip
+          if-no-files-found: error
 
   # ── 长回归：与 Fast Gate 并行，慢但同样必须全绿 ─────────────────────────
   heavy-gate:

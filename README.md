@@ -1,5 +1,15 @@
 # 坐天观井 · Inkbox 1.0.0
 
+**天道归位 V0.2 候选。** 用天眼理解灵脉、宗门和真实行程，从仙道符匣施行有期天宪，在观井手札回访和解除。人物命簿可以在图中观因缘。[玩家指南](./PLAYER_GUIDE.md) · [交付和准入状态](./docs/development/v02/V02_DELIVERY.md)
+
+**万象归一 V0.1 集成候选。** 在 Windows 双击「启动水墨沙盒.bat」，或运行 `npm run dev` 后打开 `http://127.0.0.1:4180/inkbox.html`。正式创世菜单提供「两宗争脉」「山河生息」「山海机缘」三个开局，直接通过图上的灵脉、机缘、人物命簿和手札继续游玩。Three 入口可加 `?renderer=3d`。新创世界默认启用已接入的万象玩法，旧卷沿原存档状态继续，实验内容需额外开启。[玩家指南](./PLAYER_GUIDE.md) · [整合交付](./docs/development/V01_UNIFICATION_DELIVERY.md)
+
+本候选叠加 **WX-S1 · 命途拾章 Alpha**：人物「展开命簿 → 经历 → 因果拾章 · 读取 / 刷新」，地点或原物检视中的「因果拾章 · 旧闻」，可查看四类有来源的短篇摘录、节点和正式回执。读取与关注不改变模拟；缺少本世身份或后续来源时保留失考。候选尚未合入 main，玩法与验证范围见 [WX-S1 交付](./docs/development/WX_S1_DELIVERY.md)。
+
+本候选已扩展至 **WX-D · 因缘成局**：机缘供给验证真实可执行陆路，耗尽洞府沉寂留史；恩义、师承与同宗照护进入有代价的疗伤和护关，三卦影响实际帮助目标。沿用 Alpha 开关与五页命簿，候选依赖 WX-C #61，保持 Draft；实际机制与验收边界见 [WX-D 交付](./docs/development/WX_D_DELIVERY.md)。
+
+**万象塑命 V0.2 Alpha** 中已接入的命簿与改命能力可从正式创世打开。选择人物并展开命簿，可查看五页资料，并通过草稿、预览和提交实施改命。封剑传奇及借页道种需要显式启用 `wxExperiments=1`。[Alpha 历史交付](./docs/development/WANXIANG_SUMING_V02_DELIVERY.md) · [逐项覆盖矩阵](./docs/development/WANXIANG_SUMING_V02_ALPHA_MATRIX.md)
+
 R1「山海入世」在 G5/P1 主线上接入 Opus V1→V1.3 原始美术历史：Three 默认使用低饱和三界、浮岛云层、幽冥立体线刻与自然雕刻。界面依照本地 Opus《玄门秘卷》原型，以印令、符箓、纸卷书架和摊开的命簿呈现正式游戏；创世菜单、稳定人物肖像和执伞卜算子插画接入现有处理器。启动后先显示山河菜单，可继续、创世或选择真实存档；菜单开启时暂停模拟。操作见 [玩家指引](./PLAYER_GUIDE.md)，来源、验收与保留边界见 [R1 集成记录](./docs/development/R1_ART_UI_INTEGRATION.md)。
 
 截至 2026-10-19 的 P0 合流中，G2.5 PR #26、G2.6 PR #27、G5 PR #28 已按依赖顺序通过 Merge Commit 接纳。对应合流提交为 `59cd08d`、`9ec8ec7`、`3dabf8c`，保留 main → G2.5 → G2.6 → G5 的 Git 祖先关系。

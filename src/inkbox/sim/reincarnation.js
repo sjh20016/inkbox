@@ -1,3 +1,4 @@
+import {soulSnapshot,attachSoulProfile} from '../wanxiang/soul.js';
 // 水墨沙盒 · 转世
 //
 // 原作（reincarnationSystem.js / pastLifeMemorySystem.js / descendantSystem.js /
@@ -26,7 +27,7 @@
 // 接回原类型之后，既有逻辑立刻就能用上，而且语义也更对——
 // 「前世故人循因果找上今生」，找上来的本来就是旧日那种关系。
 
-import { TIME, SPECIES_INFO } from '../core/config.js';
+import { TIME, SPECIES, SPECIES_INFO } from '../core/config.js';
 import { clamp } from '../core/noise.js';
 import { RELATION_TYPES } from './relations.js';
 import { realmLabel } from './cultivation.js';
@@ -498,6 +499,7 @@ export function enterNether(world, entity, rng) {
     // 它们与「有没有幽冥 world」无关）。
     if (world.nether && Array.isArray(world.nether.entities) && route !== SOUL_ROUTES.GONE) {
       spawnNetherGhost(world.nether, {
+        wanxiangSoul: soulSnapshot(world,entity),
         kind: route === SOUL_ROUTES.GHOST ? 'ghostCultivator' : 'ghost',
         ghostOf: ghostSnapshot(world, entity, route),
         soulId: null,
@@ -521,6 +523,7 @@ export function enterNether(world, entity, rng) {
     : 40 + rng() * 120;
 
   const soul = {
+    ...(entity.wanxiang?{wanxiangSoul:soulSnapshot(world,entity)}:{}),
     id: world.nextSoulId,
     ofName: entity.name,
     ofLevel: level,
@@ -588,6 +591,8 @@ export function enterNether(world, entity, rng) {
     && world.souls.indexOf(soul) >= 0) {
     spawnNetherGhost(world.nether, {
       kind: 'ghost',
+      // This bound shadow is an observation proxy; the queued soul remains the
+      // sole owner of wanxiangSoul. Do not duplicate executable seed receipts.
       ghostOf: ghostSnapshot(world, entity, route),
       soulId: soul.id,
       x: entity.x,
@@ -635,6 +640,7 @@ export function attachSoul(world, entity, soul, rng) {
   entity.exp = 0;
   entity.incarnation = (soul.incarnation || 1) + 1;
   entity.soulId = soul.id;
+  attachSoulProfile(world,entity,soul.wanxiangSoul,'转世');
   // 前世灵根：境界够高的会把它带过来，并且资质再抬一档
   if (soul.ofLevel >= 20 && soul.ofRoot) {
     entity.root = { ...soul.ofRoot, elements: [...(soul.ofRoot.elements || [])] };
@@ -674,10 +680,15 @@ export function attachSoul(world, entity, soul, rng) {
 export function stepReincarnation(world, dtDays, rng) {
   void dtDays;
   const list = world.entities;
+  let reunions;
   for (let i = 0; i < list.length; i += 1) {
     const e = list[i];
     const past = e.pastLife;
-    if (!past || past.remembered) continue;
+    if (!past) continue;
+    if (past.remembered) {
+      if (reunionCandidate(e)) (reunions ??= []).push(e);
+      continue;
+    }
     const ageYears = (e.age || 0) / TIME.daysPerYear;
     if ((e.level || 0) < 10 && ageYears < 15) continue;
 
@@ -724,7 +735,7 @@ export function stepReincarnation(world, dtDays, rng) {
         );
       } else {
         world.milestone(
-          `【${e.name}】梦见前世【${past.name}】的零碎片段，两世的人与事在心里各占一半${restored ? `，${restored}位旧人循着痕迹找了过来` : ''}。`,
+          `【${e.name}】梦见前世【${past.name}】的零碎片段，两世的人与事在心里各占一半${restored ? `，${restored}段旧缘重新浮现` : ''}。`,
           'reincarn',
           e,
         );
@@ -741,7 +752,49 @@ export function stepReincarnation(world, dtDays, rng) {
         e,
       );
     }
+    if (reunionCandidate(e)) (reunions ??= []).push(e);
     void rng;
+  }
+  if (reunions) stepPastLifeEncounters(world, reunions);
+}
+
+/** Read-only, identity-based facts for the fate map and nearby news. */
+export function pastLifeConnections(world, entity) {
+  const past = entity?.pastLife;
+  if (!past || !past.remembered || past.choice === 'refuse' || entity.possessedBy) return [];
+  return (past.bonds || []).map(([id, type]) => {
+    const other = world.entities.find(e => e.id === id);
+    const living = other && other.hp > 0 && !other.possessedBy && !other._ascended && other.age < other.lifespan;
+    return { id, type, other: living ? other : null,
+      status: !living ? 'lost' : past.met?.includes(id) ? 'met' : 'unmet' };
+  });
+}
+
+function reunionCandidate(entity) {
+  return entity.pastLife?.remembered && entity.pastLife.choice !== 'refuse' && entity.hp > 0 && !entity._ascended
+    && entity.age < entity.lifespan && !entity.possessedBy
+    && (entity.sp === SPECIES.HUMAN || entity.sp === SPECIES.CULTIVATOR)
+    && entity.pastLife.bonds?.some(([id, type]) => !entity.pastLife.met?.includes(id)
+      && entity.relations?.get(id)?.type === type);
+}
+
+/** A meeting is recorded only when both living people actually share nearby space. */
+export function stepPastLifeEncounters(world, candidates = world.entities.filter(reunionCandidate)) {
+  if (!candidates.length) return;
+  const byId = new Map(world.entities.map(entity => [entity.id, entity]));
+  for (const entity of candidates) {
+    for (const [id, type] of entity.pastLife.bonds) {
+      if (entity.pastLife.met?.includes(id)) continue;
+      const other = byId.get(id);
+      if (!other || other.hp <= 0 || other.possessedBy || other._ascended || other.age >= other.lifespan
+        || ![SPECIES.HUMAN, SPECIES.CULTIVATOR].includes(other.sp)) continue;
+      if (Math.hypot(entity.x - other.x, entity.y - other.y) > 2) continue;
+      // The restored bond must still exist; a later rupture is not a reunion.
+      if (entity.relations?.get(other.id)?.type !== type) continue;
+      (entity.pastLife.met ||= []).push(other.id);
+      world.milestone(`【${entity.name}】与前世故人【${other.name}】当面重逢，旧日因缘有了今生的回声。`, 'reincarn', [entity, other],
+        { plane: world.plane || 'mortal', x: Math.floor(entity.x), y: Math.floor(entity.y) });
+    }
   }
 }
 

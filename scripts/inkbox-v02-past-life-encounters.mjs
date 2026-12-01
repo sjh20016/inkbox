@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { World } from '../src/inkbox/world/World.js';
+import { Life } from '../src/inkbox/sim/life.js';
+import { RELATION_TYPES } from '../src/inkbox/sim/relations.js';
+import { serializeWorld, deserializeWorld } from '../src/inkbox/io/save.js';
+const { pastLifeConnections, stepPastLifeEncounters } = await import('../src/inkbox/sim/reincarnation.js');
+void Life;
+
+const world = new World(32, 32, 720);
+const person = (name, x) => world.addEntity({ name, sp: 'cultivator', x, y: 10, hp: 100,
+  maxHp: 100, level: 10, age: 6000, lifespan: 30000, relations: new Map(), log: [] });
+const oldFriend = person('旧友', 20);
+const reborn = person('今生', 10);
+reborn.pastLife = { name: '前世', remembered: true, choice: 'inherit',
+  bonds: [[oldFriend.id, RELATION_TYPES.COMRADE, 60]] };
+reborn.relations.set(oldFriend.id, { type: RELATION_TYPES.COMRADE, score: 60 });
+oldFriend.relations.set(reborn.id, { type: RELATION_TYPES.COMRADE, score: 60 });
+stepPastLifeEncounters(world);
+assert.equal(pastLifeConnections(world, reborn)[0].status, 'unmet');
+assert.equal(world.chronicle.length, 0, 'distant bond is not a meeting');
+oldFriend.x = 11;
+oldFriend.possessedBy = { name: '外来魂', day: world.day };
+stepPastLifeEncounters(world);
+assert.equal(world.chronicle.length, 0, 'a soul occupying the old friend body is a different person');
+assert.equal(pastLifeConnections(world, reborn)[0].status, 'lost');
+delete oldFriend.possessedBy;
+stepPastLifeEncounters(world);
+assert.equal(pastLifeConnections(world, reborn)[0].status, 'met');
+assert.equal(world.chronicle.length, 1);
+stepPastLifeEncounters(world);
+assert.equal(world.chronicle.length, 1, 'meeting recorded once');
+const restored = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(world))));
+const next = restored.entities.find(e => e.id === reborn.id);
+assert.equal(pastLifeConnections(restored, next)[0].status, 'met');
+stepPastLifeEncounters(restored);
+assert.equal(restored.chronicle.length, 1, 'save and restore retain meeting');
+next.pastLife.choice = 'refuse';
+assert.deepEqual(pastLifeConnections(restored, next), [], 'refusal bars old ties');
+next.pastLife.choice = 'inherit';
+restored.entities.find(e => e.id === oldFriend.id).hp = 0;
+assert.equal(pastLifeConnections(restored, next)[0].status, 'lost');
+next.possessedBy = { name: '外来魂', day: restored.day };
+assert.deepEqual(pastLifeConnections(restored, next), [], 'new possessor does not inherit the body owner memory');
+console.log('V0.2 actual encounter, distance, dedup, restore, refusal and death guards passed');

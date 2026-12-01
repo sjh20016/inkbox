@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { World } from '../src/inkbox/world/World.js';
+import { Life } from '../src/inkbox/sim/life.js';
+import { forgeArtifact, toGround, claimGroundArtifact } from '../src/inkbox/sim/artifacts.js';
+import { serializeWorld, deserializeWorld } from '../src/inkbox/io/save.js';
+import { worldObjectStoryCandidates } from '../src/inkbox/wanxiang/storyWorld.js';
+void Life;
+
+const world = new World(32, 32, 101);
+world.day = 360;
+const person = (name, x) => world.addEntity({name, sp:'cultivator', x, y:10, hp:100,
+  maxHp:100, level:20, age:100, lifespan:100000, artifacts:[], techniques:[], relations:new Map(), log:[]});
+const maker = person('旧主', 10), finder = person('拾者', 12), next = person('后主', 14);
+const item = forgeArtifact(world, maker, () => .5, {slot:'法宝'});
+assert(item);
+assert.deepEqual(item.history[0].slice(3), [{plane:'mortal',x:10,y:10}, maker.id]);
+world.day = 720;
+toGround(world, item, 11, 10);
+assert.deepEqual(item.history.at(-1).slice(3), [{plane:'mortal',x:11,y:10}, maker.id]);
+world.day = 1080;
+assert.equal(claimGroundArtifact(world, finder, item.id, () => .5), item);
+assert.deepEqual(item.history.at(-1).slice(3), [{plane:'mortal',x:12,y:10}, finder.id]);
+world.day = 1440;
+toGround(world, item, 13, 10);
+world.day = 1800;
+assert.equal(claimGroundArtifact(world, next, item.id, () => .5), item);
+const ref = {kind:'artifact',plane:'mortal',id:item.id};
+const story = worldObjectStoryCandidates(world, ref);
+assert.equal(story.cards[0].outcome, 'loss-and-recovery-attested');
+assert(story.cards[0].evidence.some(e => e.text.includes('当时人物 #'+finder.id)));
+assert(story.cards[0].evidence.some(e => e.text.includes('凡界 (11, 10)')));
+const restored = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(world))));
+const after = worldObjectStoryCandidates(restored, ref);
+assert.equal(after.cards[0].outcome, story.cards[0].outcome);
+assert.deepEqual(after.cards[0].evidence.map(e=>e.text), story.cards[0].evidence.map(e=>e.text));
+console.log('V0.2 real artifact ownership, loss, pickups, projection and v11 restore passed');

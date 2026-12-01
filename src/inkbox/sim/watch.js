@@ -21,9 +21,10 @@ import { findEntity } from './biography.js';
 import { findDead } from './necrology.js';
 import { SOUL_ROUTES } from './reincarnation.js';
 
-const CURRENT_GHOST_ROUTES = new Set([
-  SOUL_ROUTES.NATURAL, SOUL_ROUTES.LINGER, SOUL_ROUTES.GHOST, SOUL_ROUTES.WRAITH,
-]);
+function currentGhostRoute(route) {
+  return route === SOUL_ROUTES.NATURAL || route === SOUL_ROUTES.LINGER
+    || route === SOUL_ROUTES.GHOST || route === SOUL_ROUTES.WRAITH;
+}
 
 /** 记挂上限。满了要玩家先取关一个，**不静默顶掉**。 */
 export const WATCH_CAP = 12;
@@ -147,7 +148,7 @@ export function currentGhostOf(world, key, dead) {
     if (ghost?.sp === 'ghost' && ghost.hp > 0 && Number.isSafeInteger(ghost.id) && ghost.id > 0
       && Number.isFinite(ghost.x) && Number.isFinite(ghost.y)
       && origin?.ref === key && origin.deathDay === dead.died
-      && CURRENT_GHOST_ROUTES.has(origin.route)) return ghost;
+      && currentGhostRoute(origin.route)) return ghost;
   }
   return null;
 }

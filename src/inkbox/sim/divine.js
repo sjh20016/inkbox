@@ -10,18 +10,25 @@
 
 import { SPECIES } from '../core/config.js';
 import { isMortalHuman } from '../core/demographics.js';
+import { canAccess } from '../core/mapAccess.js';
 import { recordSectDisciple, affiliateSectResident } from './sectEconomy.js';
 import { clamp } from '../core/noise.js';
 import { MANUALS, FORBIDDEN_TECHNIQUES, narrate } from '../core/lore.js';
 import { ELEMENTS } from '../core/cultivation.js';
 import { awaken, attemptBreakthrough, ascend, placeName, addKarma } from './cultivation.js';
-import { plantSite } from './sites.js';
+import { plantSite, playerOpportunityLimitReached, PLAYER_OPPORTUNITY_LIMIT } from './sites.js';
 import { foundSect, SECT_FOUNDER_MIN_LEVEL, findBuildableNear } from './sects.js';
 import { settlementHistory } from './settlementResilience.js';
-import { recomputeRect } from '../world/terrain.js';
+import { recomputeLeylineQi } from '../world/terrain.js';
 
 /** 地图上灵脉的条数上限，防止玩家狂点把灵气层堆爆 */
 export const MAX_LEYLINES = 24;
+export const LEYLINE_POWER_MODES = Object.freeze({
+  create: '引脉', strengthen: '兴脉', weaken: '衰脉', restore: '复脉',
+});
+const LEYLINE_STRENGTH_MIN = 0.10;
+const LEYLINE_STRENGTH_MAX = 1;
+const LEYLINE_STRENGTH_STEP = 0.15;
 
 /** 神力一次最多影响几个目标：避免一键把整张图的人都点化飞升 */
 const MAX_TARGETS = 6;
@@ -77,28 +84,67 @@ export function grantRoot(world, x, y, radius, rng, targetEntityId) {
 
 /** 引灵脉：在山川上点出一道灵脉。灵气厚的地方修炼快，宗门也会来争。 */
 export function placeLeyline(world, x, y, rng) {
+  x = Math.floor(x);
+  y = Math.floor(y);
+  if ((world.plane && world.plane !== 'mortal') || !canAccess(world, x, y)) return '请在凡界已开放的山河引脉';
   if (world.leylines.length >= MAX_LEYLINES) return `灵脉已满（${MAX_LEYLINES} 道）`;
-  const i = world.idx(clamp(Math.floor(x), 0, world.w - 1), clamp(Math.floor(y), 0, world.h - 1));
+  if (world.leylines.some(line => line.x === x && line.y === y)) return '此处已有灵脉 · 可选兴脉、衰脉或复脉';
+  const i = world.idx(x, y);
   if (world.water[i] > 0.0015) return '水中聚不住灵脉';
   const strength = 0.34 + world.height[i] * 0.34 + rng() * 0.1;
   const line = world.addLeyline({
-    x: Math.floor(x),
-    y: Math.floor(y),
+    x, y,
     radius: 6 + Math.floor(rng() * 5),
     strength,
     element: ELEMENTS[Math.floor(rng() * ELEMENTS.length)],
   });
   // Qi is a derived field. The new source must affect this world immediately,
   // rather than first taking effect after a later terrain edit or reload.
-  recomputeRect(world, line.x - line.radius, line.y - line.radius,
-    line.x + line.radius, line.y + line.radius);
+  recomputeLeylineQi(world, line);
   // 玩家对地形动手，无当事人
-  world.record(`天降灵脉于${placeLabel(world, line.x, line.y)}，地气自此涌出。`, 'world');
+  world.record(`天降灵脉于${placeLabel(world, line.x, line.y)}，地气自此涌出。`, 'world', null,
+    { plane: 'mortal', x: line.x, y: line.y });
   return `灵脉落于 (${line.x}, ${line.y}) · 强度 ${strength.toFixed(2)}`;
+}
+
+export function leylineAtPoint(world, x, y, radius) {
+  let nearest = null, distance = radius;
+  for (const line of world.leylines) {
+    const d = Math.hypot(line.x - x, line.y - y);
+    if (d <= distance && canAccess(world, line.x, line.y)) {
+      if (d === distance && nearest && nearest.id < line.id) continue;
+      nearest = line;
+      distance = d;
+    }
+  }
+  return nearest;
+}
+
+export function adjustLeyline(world, x, y, mode, targetId) {
+  const name = LEYLINE_POWER_MODES[mode];
+  if (!Object.hasOwn(LEYLINE_POWER_MODES, mode) || mode === 'create') return { message: '请选择灵脉权柄' };
+  x = Math.floor(x);
+  y = Math.floor(y);
+  if ((world.plane && world.plane !== 'mortal') || !canAccess(world, x, y)) return { message: '请在凡界已开放的山河调整灵脉' };
+  const line = targetId == null ? leylineAtPoint(world, x, y, 2.5) : world.leylineById(targetId);
+  if (!line || !canAccess(world, line.x, line.y) || !Number.isFinite(line.strength)) return { message: '请落笔在一道可见灵脉上' };
+  const beforeStrength = line.strength;
+  const baseStrength = clamp(line.baseStrength ?? beforeStrength, LEYLINE_STRENGTH_MIN, LEYLINE_STRENGTH_MAX);
+  const change = mode === 'strengthen' ? LEYLINE_STRENGTH_STEP : -LEYLINE_STRENGTH_STEP;
+  const strength = mode === 'restore' ? Math.max(beforeStrength, baseStrength)
+    : clamp(beforeStrength + change, LEYLINE_STRENGTH_MIN, LEYLINE_STRENGTH_MAX);
+  if (strength === beforeStrength) return { message: `${name}未施 · ${mode === 'restore' ? '脉势已达原有强度' : '脉势已达此档边界'}` };
+  line.baseStrength = baseStrength;
+  line.strength = strength;
+  recomputeLeylineQi(world, line);
+  const message = `${name} · (${line.x}, ${line.y}) · 强度 ${beforeStrength.toFixed(2)} → ${strength.toFixed(2)}`;
+  world.record(message, 'world', null, { plane: 'mortal', x: line.x, y: line.y });
+  return { line, beforeStrength, mode, message };
 }
 
 /** 播秘境：落一处机缘，修士会自己找上门 */
 export function placeSecret(world, x, y, rng, theme = 'random') {
+  if (playerOpportunityLimitReached(world)) return `已有 ${PLAYER_OPPORTUNITY_LIMIT} 处在世机缘，待一处资源耗尽后可再投放`;
   const site = plantSite(world, rng, 'secret', Math.floor(x), Math.floor(y), theme);
   if (!site) return '此处落不下秘境';
   return `秘境「${site.name}」现世于 (${site.x}, ${site.y})`;
@@ -106,6 +152,7 @@ export function placeSecret(world, x, y, rng, theme = 'random') {
 
 /** 埋洞府：埋一处前人遗泽，等后人来取 */
 export function placeCave(world, x, y, rng) {
+  if (playerOpportunityLimitReached(world)) return `已有 ${PLAYER_OPPORTUNITY_LIMIT} 处在世机缘，待一处资源耗尽后可再投放`;
   const site = plantSite(world, rng, 'cave', Math.floor(x), Math.floor(y));
   if (!site) return '此处落不下洞府';
   return `洞府「${site.name}」已埋于 (${site.x}, ${site.y})`;

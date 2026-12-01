@@ -8,6 +8,9 @@ import { peekRuntimeEvents } from '../src/inkbox/core/runtimeEvents.js';
 import { snapshotNature } from '../src/inkbox/sim/nature.js';
 import { readObserveEcho } from '../src/inkbox/sim/observeEcho.js';
 import { CAUSAL_TOOL_IDS, createInterventionOutcome, measureChangedCells } from '../src/inkbox/sim/interventionFeedback.js';
+import { worldGeneration } from '../src/inkbox/presentation/readView/index.js';
+import { CommandBridge } from '../src/inkbox/presentation/readView/commandBridge.js';
+import { VIEW_CLICK_PX } from '../src/inkbox/ui/realmView.js';
 
 const source = fs.readFileSync(new URL('../src/inkbox/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const start = source.indexOf('    const rememberStrokePoint = (x, y) => {');
@@ -63,12 +66,13 @@ function setup(toolId, world) {
     },
   };
   sandbox.canvas = canvas;
+  sandbox.commandBridge = new CommandBridge(() => sandbox.world);
   const register = new Function('canvas', 'window', 'document', 'CAUSAL_TOOL_IDS', 'withWaterEditBatch',
-    'measureChangedCells', 'createInterventionOutcome', registration);
+    'measureChangedCells', 'createInterventionOutcome', 'worldGeneration', 'VIEW_CLICK_PX', registration);
   register.call(sandbox, canvas,
     { addEventListener(type, fn) { windowHandlers.set(type, fn); } },
     { hidden: false, addEventListener(type, fn) { documentHandlers.set(type, fn); } },
-    CAUSAL_TOOL_IDS, withWaterEditBatch, measureChangedCells, createInterventionOutcome);
+    CAUSAL_TOOL_IDS, withWaterEditBatch, measureChangedCells, createInterventionOutcome, worldGeneration, VIEW_CLICK_PX);
   return { sandbox, canvas, windowHandlers, documentHandlers };
 }
 
@@ -135,13 +139,23 @@ const pointer = (canvas, type, x, y) => canvas.dispatch(type, { clientX: x, clie
   assert.equal(sandbox.pointerApplyCount, 2, 'pointerleave applies the collected path once');
 }
 
-// Click powers are committed at pointerdown. A later cancel cannot roll back a
-// completed flood or duplicate its history/event/observation completion.
+// A click power commits only on a qualifying release. Neither a drag nor a
+// canceled press may cause a disaster, even if the pointer returns to its start.
 {
   const world = fixture(), point = activateWater(world), { sandbox, canvas } = setup('flood', world);
+  const beforeClick = savedState(world);
   pointer(canvas, 'pointerdown', point.x, point.y);
-  assert.equal(sandbox.pointerApplyCount, 1, 'click power runs exactly once at pointerdown');
-  assert.equal(sandbox.history.stack.length, 1, 'click history is committed at pointerdown');
+  assert.equal(sandbox.pointerApplyCount, 0, 'press alone does not commit');
+  pointer(canvas, 'pointermove', point.x + VIEW_CLICK_PX, point.y);
+  pointer(canvas, 'pointerup', point.x, point.y);
+  assert.equal(savedState(world), beforeClick, 'returning from a drag does not commit');
+  pointer(canvas, 'pointerdown', point.x, point.y);
+  pointer(canvas, 'pointercancel', point.x, point.y);
+  pointer(canvas, 'pointerup', point.x, point.y);
+  assert.equal(savedState(world), beforeClick, 'canceling a press does not commit');
+  pointer(canvas, 'pointerdown', point.x, point.y);
+  pointer(canvas, 'pointerup', point.x, point.y);
+  assert.equal(sandbox.pointerApplyCount, 1, 'click runs exactly once on release');
   const afterClick = savedState(world);
   pointer(canvas, 'pointercancel', point.x, point.y);
   pointer(canvas, 'pointerup', point.x, point.y);
@@ -212,3 +226,4 @@ const pointer = (canvas, type, x, y) => canvas.dispatch(type, { clientX: x, clie
 }
 
 console.log('G7 Canvas pointer cancellation regression passed');
+export { setup, fixture, pointer, savedState };

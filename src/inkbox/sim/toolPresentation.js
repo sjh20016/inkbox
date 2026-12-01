@@ -23,6 +23,10 @@ const ledgerChanged = (before, rows) => before.length !== (rows?.length ?? 0)
 export function observeToolBefore(ctx, tool) {
   if (!ctx?.world || tool?.readonly || tool?.mode === 'select') return null;
   const { world, x, y } = ctx;
+  if (tool.objectReceipt) {
+    const nextId = tool.id === 'leyline' ? world.nextLeylineId : world.nextSiteId;
+    return { world, tool: tool.id, x, y, radius: 0, nextId, objectReceipt: true };
+  }
   const radius = Math.min(36, Math.max(1, ctx.radius || 1, tool.id === 'lightning' ? 5 : 1) + 3);
   const x0 = Math.max(0, Math.floor(x - radius)), y0 = Math.max(0, Math.floor(y - radius));
   const x1 = Math.min(world.w - 1, Math.ceil(x + radius)), y1 = Math.min(world.h - 1, Math.ceil(y + radius));
@@ -49,6 +53,19 @@ export function observeToolBefore(ctx, tool) {
 export function observeToolAfter(ctx, before) {
   if (!before || before.world !== ctx.world) return { changed: false, persistentChanged: false, affectedCells: 0 };
   const world = ctx.world;
+  if (before.objectReceipt) {
+    const leyline = before.tool === 'leyline';
+    const edited = ctx.leylineChange;
+    const latest = (leyline ? world.leylines : world.sites).at(-1);
+    const placed = latest?.id === before.nextId ? latest : null;
+    const subject = edited?.line || placed;
+    if (subject) emitPresentation(world, 'tool-impact', {
+      x: subject.x, y: subject.y,
+      data: { power: true, tool: before.tool, radius: leyline ? subject.radius : 1 },
+    });
+    return { changed: !!subject, persistentChanged: !!subject, affectedCells: 0, tool: before.tool,
+      objectId: subject?.id ?? null, mode: edited?.mode ?? 'create', beforeStrength: edited?.beforeStrength ?? null };
+  }
   let affectedCells = 0, k = 0, damaged = 0, killed = 0, changedPeople = 0;
   const subjectIds = [];
   for (let cy = before.y0; cy <= before.y1; cy++) for (let cx = before.x0; cx <= before.x1; cx++) {

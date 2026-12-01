@@ -1,6 +1,7 @@
 // A read-only card shared by Canvas terrain picks and exact Three identities.
 import { settlementCondition } from '../world/settlementState.js';
 import { villageSociety } from '../sim/sectEconomy.js';
+import { wanlingVillageInfluence } from '../world/wanlingInfluence.js';
 
 const LEVELS = ['', '村落', '集镇', '城池', '王都'];
 const STATUS = { normal: '正常', damaged: '受灾', disaster: '受灾', recovering: '恢复中', declining: '衰弱', ruin: '遗址', ruins: '遗址' };
@@ -23,6 +24,9 @@ export function settlementInspectCard(world, village, isRuin = false) {
   } else {
     const condition = settlementCondition(world, village);
     const society = Array.isArray(world.entities) ? villageSociety(world, village) : null;
+    const spirit = world.qi?.[Math.floor(village.y) * world.w + Math.floor(village.x)];
+    const influence = wanlingVillageInfluence(world, village);
+    const crises = world.worldEventState?.activeCrises?.filter(event => event.villageId === village.id && event.status === 'active') || [];
     rows.push(['现状', STATUS[condition.status] || condition.status || '未知'],
       ['人口', society ? `${society.humans} 人 · 凡人 ${society.mortals} / 修士 ${society.practitioners}` : '人口实体记录不可考'],
       ['成年劳力', society ? `${society.mortalAdults} 名成年凡人（满十八岁）` : '不可考'],
@@ -35,6 +39,12 @@ export function settlementInspectCard(world, village, isRuin = false) {
       ['最近转折', history.length ? `${date(history.at(-1).day)} · ${history.at(-1).text}` : '暂无留存的转折记录'],
       ['归属宗门', factionName || '无'],
       ['完整度', Number.isFinite(village.hp) ? `${Math.round(village.hp)} / 100` : '未知']);
+    if (Number.isFinite(spirit)) rows.push(['当地灵气', `${Math.round(spirit * 100)}%`]);
+    if (crises.length) rows.push(['当前灾祸', crises.map(event => event.name).join('、')]);
+    if (influence.sources.length) {
+      const names = [...new Set(influence.sources.map(source => source.name))].join('、');
+      rows.push(['当地生灵与护持', `${names} · 产粮 ${Math.round(influence.yieldScale * 100)}% · 恢复 ${Math.round(influence.recoveryScale * 100)}% · 灾损 ${Math.round(influence.damageScale * 100)}%`]);
+    }
     if (condition.reasons?.length > 1) rows.push(['其他处境', condition.reasons.slice(1).join('；')]);
     if (condition.lastAidDay >= 0) {
       rows.push(['最近援助', `${village.lastAidFactionName || '未知宗门'} · ${date(condition.lastAidDay)}`],

@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ENVIRONMENT_PALETTE_SLOTS } from '../art/RealmStyleProfile.js';
+import { buildHistoricalRuinGeometry } from './HistoricalRuinsGeometry.js';
+
+export const HISTORICAL_RUIN_ASSET = 'mortal.settlement.historical_ruin';
 
 const DEFAULT_GLB = new URL('../../../../assets/environment/mesh/environment_library.glb', import.meta.url).href;
 const DEFAULT_MANIFEST = new URL('../../../../assets/environment/data/environment_manifest.json', import.meta.url).href;
@@ -60,7 +63,7 @@ export class EnvironmentAssetLibrary {
     this.manifest = manifest;
     this.paletteSlots = paletteSlots;
     this.modules = new Map();
-    this.assets = manifest?.assets;
+    this.assets = { ...manifest?.assets };
     this.texture = null;
     this.disposed = false;
     try {
@@ -120,6 +123,17 @@ export class EnvironmentAssetLibrary {
       atlas.needsUpdate = true;
       this.texture = atlas;
       this.sourceMaterial = sourceMaterial;
+      // Historical #37 authored settlement model, used only for archived villages.
+      const lods = [0, 1, 2].map(lod => {
+        const name = `historical_settlement_ruin_lod${lod}`;
+        const geometry = buildHistoricalRuinGeometry(lod);
+        geometry.scale(1 / 3.25, 1 / 2.05, 1 / 2.405);
+        const bounds = boundsOf(geometry);
+        geometry.computeBoundingSphere();
+        this.modules.set(name, { geometry, bounds, uvSlots: decodedUVSlots(geometry), triangles: geometry.getAttribute('position').count / 3 });
+        return name;
+      });
+      this.assets[HISTORICAL_RUIN_ASSET] = { id: HISTORICAL_RUIN_ASSET, lods, footprint: { width: 3.8, depth: 3.2, height: 2.8 } };
     } catch (error) {
       disposeGLTF(gltf);
       this.disposed = true;
