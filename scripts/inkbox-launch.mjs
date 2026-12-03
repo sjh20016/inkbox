@@ -18,6 +18,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { APP } from '../src/inkbox/core/config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_PORT = 4180;
@@ -42,7 +43,7 @@ export const LAUNCH_MODES = Object.freeze({
       '工具下拉选「上界视界」或「幽冥视界」，然后在**凡间地形上按住左键拖一圈**，松手开窗',
       '开窗后看三件事：窗外凡间仍有水 / 树 / 村落；窗内是另一界；两者交界处是一道「界缘」断面',
       '中键旋转 · 右键平移 · 滚轮缩放；关窗：工具切回「检视」，或点开着的调试探针里的「关窗」',
-      '雕刻只在凡间、且未开窗时可用（工具切「抬山 / 压地 / 平整 / 平滑」后左键拖动，Ctrl+Z 撤销）',
+      '雕刻只在未开窗的凡间可用。选择「抬山 / 沉陆 / 平整 / 平滑」后按住左键拖动，松手提交。',
     ],
   },
   strata: {
@@ -168,7 +169,7 @@ const MENU = Object.freeze([['1', 'canvas'], ['2', '3d'], ['3', 'strata'], ['4',
 
 function printMenu() {
   console.log('');
-  console.log('  坐天观井 · Inkbox 1.0.0');
+  console.log(`  坐天观井 · Inkbox ${APP.version}`);
   console.log('  ──────────────────────────────────────────────');
   for (const [index, mode] of MENU) console.log(`   ${index}. ${LAUNCH_MODES[mode].label}`);
   console.log('');
@@ -229,7 +230,7 @@ async function main(argv) {
 
   const spec = LAUNCH_MODES[mode];
   console.log('');
-  console.log('  坐天观井 · Inkbox 1.0.0');
+  console.log(`  坐天观井 · Inkbox ${APP.version}`);
   console.log(`  模式：${spec.label}`);
   if (!recognized) console.log(`  ⚠️ 没看懂「${modeInput}」，已按默认的凡间水墨启动。`);
   console.log('');

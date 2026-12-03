@@ -3,6 +3,8 @@ import { blockingInputLayer } from '../inputLayers.js';
 import { enterRender3D } from '../../render3d/entry.js';
 import { powerCategory, TOOL_BY_ID } from '../tools.js';
 import { createHeavenControls } from '../v02/heavenControls.js';
+import { findFirstObservation, readObservationRealmStats } from '../v03Observation.js';
+import { navigateStoryRef } from '../storyNavigation.js';
 
 // Opus 玄门秘卷 presentation. Existing controls, handlers and G1 cards remain
 // the owners of game actions; this module arranges and decorates their DOM.
@@ -27,7 +29,7 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
   const body = doc.body, app = doc.querySelector('.app'), left = $('inkToolsRail'), right = $('inkExperienceRail');
   if (!app || !left || !right) return () => {};
   const listeners = [], observers = [], generated = [], moves = [], decorations = [];
-  let disposed = false, activeGroup = 'terrain', activeVolume = 'yi', bookOpen = false, bookOpener = null, enteringThree = false;
+  let disposed = false, activeGroup = 'terrain', activeVolume = 'yi', bookOpen = false, enteringThree = false;
   const listen = (el, event, fn, options) => {
     if (!el) return;
     el.addEventListener(event, fn, options); listeners.push(() => el.removeEventListener(event, fn, options));
@@ -111,6 +113,7 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
   const system = add(app, el('div', 'r1-system')); system.id = 'r1System';
   const systemRow = el('div', 'r1-system-row'); system.append(systemRow);
   move($('inkBtnMenu'), systemRow); move($('inkBtnHelp'), systemRow);
+  move($('inkStorageStatus')?.closest('details'), systemRow);
   const settings = add(app, el('section', 'r1-settings')); settings.id = 'r1Settings'; settings.hidden = true; settings.setAttribute('aria-label', '天地卷匣');
   const settingsHead = el('header', 'r1-arts-head'); settingsHead.append(el('h2', '', '天地卷匣'), button('合匣', 'r1-jue', () => showSettings(false))); settings.append(settingsHead);
   const settingsToggle = button('世设', 'r1-jue', () => showSettings(settings.hidden)); settingsToggle.setAttribute('aria-controls', settings.id); settingsToggle.setAttribute('aria-expanded', 'false'); systemRow.append(settingsToggle);
@@ -185,79 +188,379 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
     listen(select, 'change', sync); sync();
   }
 
-  // The four prototype volumes contain the actual existing observation sections.
-  const summary = add(right, el('div', 'r1-world-summary')); summary.id = 'r1WorldSummary';
-  const shelfHead = el('header', 'r1-shelf-head'); generated.push(shelfHead); const shelfTitle = el('h2', '', '山河异志');
-  shelfHead.append(shelfTitle, button('收卷', 'r1-jue', () => {
-    if (win.matchMedia('(max-width:1080px)').matches) $('inkExperienceClose').click();
+
+  const summary = add(right, el('details', 'r1-world-summary'));
+  summary.id = 'r1WorldSummary';
+  summary.append(el('summary', '', '界域统计'));
+  const currentRealm = el('p', 'r1-realm-current');
+  const realmTotals = el('p', 'r1-realm-totals');
+  const statsNote = el('p', 'r1-realm-stats-note');
+  summary.append(currentRealm, realmTotals, statsNote);
+  const shelfHead = add(right, el('header', 'r1-shelf-head'));
+  const shelfTitle = el('h2', '', '天下');
+  const backButton = button('返回', 'r1-jue r1-observation-back', () => navigation.back());
+  const foldButton = button('收卷', 'r1-jue r1-observation-fold', () => {
+    if (narrow()) $('inkExperienceClose').click();
     else body.classList.toggle('r1-shelf-folded');
-  })); right.append(shelfHead);
+  });
+  backButton.hidden = true;
+  shelfHead.append(shelfTitle, backButton, foldButton);
+  const narrow = () => win.matchMedia('(max-width:1080px)').matches;
   const volumes = new Map();
-  const volumeNames = { yi: '山河异志', nian: '编年', gua: '记挂', shi: '势力' };
-  const tabs = add(app, el('nav', 'r1-volume-tabs')); tabs.id = 'r1VolumeTabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', '异志分卷'); tabs.setAttribute('aria-orientation', 'vertical');
-  const sectionTitles = [...right.children].filter(n => n.classList.contains('sec-title'));
-  for (const [key, name] of Object.entries(volumeNames)) {
-    const volume = add(right, el('section', 'r1-volume')); volume.id = `r1Volume-${key}`; volume.setAttribute('role', 'tabpanel'); volumes.set(key, volume);
-    const tab = button(name, 'r1-volume-tab', () => selectVolume(key)); tab.id = `r1VolumeTab-${key}`;
-    tab.dataset.volume = key; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', volume.id); volume.setAttribute('aria-labelledby', tab.id); tabs.append(tab);
+  const volumeNames = { yi:'天下', place:'此处', journal:'手札', gua:'记挂' };
+  const tabs = add(app, el('nav', 'r1-volume-tabs'));
+  tabs.id = 'r1VolumeTabs';
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', '观察书架');
+  tabs.setAttribute('aria-orientation', 'vertical');
+  const sectionTitles = [...right.children].filter(node => node.classList.contains('sec-title'));
+  for (const [key,name] of Object.entries(volumeNames)) {
+    const volume = add(right, el('section', 'r1-volume'));
+    volume.id = 'r1Volume-' + key;
+    volume.setAttribute('role', 'tabpanel');
+    volumes.set(key, volume);
+    const tab = button(name, 'r1-volume-tab', () => switchVolume(key));
+    tab.id = 'r1VolumeTab-' + key;
+    tab.dataset.volume = key;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', volume.id);
+    volume.setAttribute('aria-labelledby', tab.id);
+    tabs.append(tab);
   }
+  const news = volumes.get('yi'), place = volumes.get('place'), journal = volumes.get('journal'), watch = volumes.get('gua');
+  const first = add(news, el('div', 'r1-first-observation'));
+  const firstButton = button('找一处聚落或人物', 'r1-jue', () => {
+    const fact = findFirstObservation(sandbox);
+    if (!fact.available) {
+      firstStatus.textContent = fact.reason;
+      return;
+    }
+    firstStatus.textContent = '';
+    const result = navigateStoryRef(sandbox, fact.ref);
+    if (!result?.ok) firstStatus.textContent = result?.reason || '此处暂不可观察。';
+  });
+  firstButton.id = 'r1FirstObservation';
+  const firstStatus = el('p', 'r1-first-status');
+  firstStatus.setAttribute('role', 'status');
+  const firstIntro = el('p', '', '你是俯瞰此界的天道。');
+  first.append(firstIntro, firstButton, firstStatus);
+  const disclosures = (parent,label) => {
+    const detail = add(parent,el('details','r1-observation-disclosure'));
+    detail.append(el('summary','',label));
+    return detail;
+  };
+  const oldNews = disclosures(news,'查旧闻');
+  const help = disclosures(news,'帮助');
+  const directory = disclosures(place,'分类名录');
+  const placeEvents = disclosures(place,'此处的灾迹与交战');
+  const subject = el('div','r1-place-subject');
+  const emptyPlace = el('p','r1-place-empty','在地图上选择人物、村镇、灵脉或遗物。');
+  subject.append(emptyPlace);
+  place.prepend(subject);
   for (const title of sectionTitles) {
     const content = title.nextElementSibling, name = title.dataset.secKey || title.textContent.replace(/[▾▸]/g, '').trim();
-    const key = name === '势力' || name === '仙道' ? 'shi' : name === '编年' || name === '史册' ? 'nian' : name === '记挂' || name.startsWith('天道') || name === '值得关注' || name === '最近看过' ? 'gua' : 'yi';
-    const target = name === '世界' ? summary : volumes.get(key); move(title, target);
-    if (content?.classList.contains('sec-body')) move(content, target);
+    let destination = oldNews;
+    if (name === '世界') {
+      destination = summary;
+      const label = [...title.childNodes].find(node => node.nodeType === 3 && node.textContent.includes('世界'));
+      if (label) {
+        const original = label.textContent;
+        label.textContent = original.replace('世界','凡界概况');
+        decorations.push(() => { label.textContent = original; });
+      }
+    }
+    else if (['门道','图例','操作'].includes(name)) destination = help;
+    else if (['势力','仙道','三界'].includes(name)) destination = directory;
+    else if (title.id === 'inkCombatTitle' || title.id === 'inkEnvironmentTitle') destination = placeEvents;
+    else if (title.id === 'inkWatchTitle' || title.id === 'inkRecentTitle' || name === '值得关注') destination = watch;
+    move(title,destination);
+    if (content?.classList.contains('sec-body')) move(content,destination);
   }
-  move($('inkObserveEcho'), volumes.get('yi'));
-  move($('inkWanling'), volumes.get('yi'));
-  move($('inkTransitPanel'), volumes.get('yi'));
-  if ($('inkObserveEcho')) volumes.get('yi').prepend($('inkObserveEcho'));
-  if ($('inkTransitPanel')) volumes.get('yi').prepend($('inkTransitPanel'));
-  if ($('inkWanling')) volumes.get('yi').prepend($('inkWanling'));
-  right.prepend(summary); move(doc.querySelector('.p1-observe-nav'), right); right.insertBefore(doc.querySelector('.p1-observe-nav'), shelfHead);
-  const collapse = $('inkBtnCollapseAll'); if (collapse) { move(collapse, settings); }
-  function selectVolume(key, reveal = true) {
-    activeVolume = key; body.classList.remove('r1-shelf-folded'); shelfTitle.textContent = volumeNames[key];
-    for (const [id, volume] of volumes) volume.hidden = id !== key;
-    for (const tab of tabs.children) { const selected = tab.dataset.volume === key; tab.setAttribute('aria-selected', String(selected)); tab.tabIndex = selected ? 0 : -1; }
-    if (reveal && win.matchMedia('(max-width:1080px)').matches && $('inkExperienceOpen').getAttribute('aria-expanded') !== 'true') $('inkExperienceOpen').click();
-  }
-  selectVolume('yi', false);
-  const lawJournal = $('inkJournal'), mainStage = doc.querySelector('.stage');
-  const heaven = lawJournal && mainStage ? createHeavenControls(sandbox, { app, stage: mainStage, shelf: volumes.get('yi'), journal: lawJournal, doc }) : null;
-  sandbox.v02 = heaven;
-  listen(tabs, 'keydown', event => {
-    const order = [...tabs.children], index = order.indexOf(doc.activeElement); if (index < 0) return;
-    const next = event.key === 'ArrowDown' ? (index + 1) % order.length : event.key === 'ArrowUp' ? (index + order.length - 1) % order.length : event.key === 'Home' ? 0 : event.key === 'End' ? order.length - 1 : -1;
-    if (next < 0) return; event.preventDefault(); selectVolume(order[next].dataset.volume); order[next].focus();
-  });
-  listen(right, 'click', event => { const target = event.target.closest('[data-experience-target]')?.dataset.experienceTarget; if (target) selectVolume(target === 'watch' ? 'gua' : 'yi', false); }, true);
+  move($('inkWanling'),directory);
+  move($('inkTransitPanel'),directory);
+  move($('inkStatWraiths')?.closest('.stat'), directory);
+  move($('inkJournal'),journal);
+  move($('inkObserveEcho'),$('inkJournalEchoDetail'));
+  news.append(summary);
+  const shortcuts = doc.querySelector('.p1-observe-nav');
+  move(shortcuts,placeEvents);
+  move($('inkExperienceClose'),shelfHead);
+  const collapse = $('inkBtnCollapseAll');
+  if (collapse) move(collapse,settings);
+  right.prepend(shelfHead);
+  const backdrop = add(body,el('div','r1-book-backdrop'));
+  backdrop.id = 'r1BookBackdrop';
+  backdrop.hidden = true;
+  const card = $('inkPersonDetail'), inspector = $('inkInspect');
+  move(card,subject);
+  move(inspector,subject);
 
+  let world = sandbox.world, detail = null, origin = null, restoring = false;
+  const trail = [], positions = new Map();
+  function syncObservationWorld() {
+    if (world === sandbox.world) return false;
+    world = sandbox.world;
+    detail = origin = null;
+    trail.length = 0;
+    positions.clear();
+    firstStatus.textContent = '';
+    inspector.classList.remove('on');
+    emptyPlace.hidden = false;
+    selectVolume('yi',false);
+    return true;
+  }
+  function setBackButton() {
+    backButton.hidden = !trail.length && (activeVolume !== 'place' || !detail);
+    emptyPlace.hidden = !!detail;
+  }
+  function selectVolume(key,reveal = true) {
+    if (!volumes.has(key)) return;
+    activeVolume = key;
+    if (reveal) body.classList.remove('r1-shelf-folded');
+    shelfTitle.textContent = volumeNames[key];
+    for (const [id,volume] of volumes) volume.hidden = id !== key;
+    for (const tab of tabs.children) {
+      const selected = tab.dataset.volume === key;
+      tab.setAttribute('aria-selected',String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+    }
+    if (key === 'journal' && reveal) sandbox.journal?.open();
+    if (reveal && narrow() && $('inkExperienceOpen').getAttribute('aria-expanded') !== 'true') $('inkExperienceOpen').click();
+    setBackButton();
+    refreshRealmStats();
+  }
+  function refreshRealmStats() {
+    if (!summary.open || activeVolume !== 'yi' || body.classList.contains('r1-shelf-folded')
+      || (narrow() && !right.classList.contains('p1-open'))) return;
+    const { current, currentLabel, scope, realms, note } = readObservationRealmStats(sandbox);
+    const scopeLabel = scope === 'canvas-window' ? '局部界窗' : '整界';
+    const date = current?.day == null ? '' : ' · 第 ' + Math.floor(current.day) + ' 日';
+    const next = ['当前观察 · ' + currentLabel + '（' + scopeLabel + '）' + date,
+      realms.map(row => row.label + ' ' + (row.available ? row.entities + ' 实体' : '不可考')).join(' · '), note];
+    [currentRealm,realmTotals,statsNote].forEach((node,index) => {
+      if (node.textContent !== next[index]) node.textContent = next[index];
+    });
+  }
+  listen(summary,'toggle',refreshRealmStats);
+  function captureMap() {
+    const adapter = sandbox.render3d, camera = sandbox.camera;
+    const windowTool = sandbox.getRealmViewState?.().open ? sandbox.toolId : null;
+    return { canvas:{x:camera.x,y:camera.y,zoom:camera.zoom},
+      plane:adapter?.active ? adapter.renderer.activePlane : null,
+      three:adapter?.active ? adapter.renderer.cameraRig.observationView() : null,
+      windowTool, region:windowTool ? sandbox.selection : null };
+  }
+  function restoreMap(location) {
+    const adapter = sandbox.render3d;
+    if (adapter?.active && location.plane) {
+      if (adapter.renderer.activePlane !== location.plane && !adapter.setDisplayPlane(location.plane)) return;
+      adapter.renderer.cameraRig.restoreObservationView(location.three);
+    } else if (!adapter?.active) {
+      const { x, y, zoom } = location.canvas;
+      sandbox.camera.focusOn(x,y,{zoom,duration:0});
+    }
+    if (location.windowTool && sandbox.selection !== location.region) {
+      if (sandbox.toolId !== location.windowTool) sandbox.selectTool(location.windowTool);
+      sandbox.selection = location.region;
+    } else if (!location.windowTool && sandbox.getRealmViewState?.().open) sandbox.closeRealmView('navigation');
+  }
+  function capture(source = doc.activeElement) {
+    const focus = source?.closest?.('button,summary,select,[tabindex]') || source;
+    const canRestoreFocus = !!focus && (right.contains(focus) || card.contains(focus));
+    const selector = canRestoreFocus ? {
+      id:focus.id,tag:focus.tagName,attributes:Object.entries(focus.dataset),
+      parentKey:focus.closest('details')?.dataset.lawId || focus.closest('details')?.dataset.journalDetail,
+    } : null;
+    const selected = activeVolume === 'place' ? detail : null;
+    return { volume:activeVolume,scroll:right.scrollTop,focus:canRestoreFocus ? focus : null,selector,map:captureMap(),
+      detail:selected?.kind === 'person' ? {kind:'person',location:sandbox.g1?.location?.(),
+        reading:selected.view.readingState?.()} : selected };
+  }
+  function restoreFocus(location) {
+    if (location.focus?.isConnected && location.focus.getClientRects().length) {
+      location.focus.focus({preventScroll:true});
+      return;
+    }
+    const match = location.selector;
+    const next = match && (match.id ? $(match.id) : [...right.querySelectorAll(match.tag)].find(node =>
+      (match.attributes.length || match.parentKey) && match.attributes.every(([name,value])=>node.dataset[name]===value) &&
+      (!match.parentKey || [node.closest('details')?.dataset.lawId,node.closest('details')?.dataset.journalDetail].includes(match.parentKey))));
+    (next || $('r1VolumeTab-'+location.volume))?.focus({preventScroll:true});
+  }
+  function switchVolume(key) {
+    syncObservationWorld();
+    positions.set(activeVolume,capture());
+    trail.length = 0;
+    selectVolume(key);
+    right.scrollTop = positions.get(key)?.scroll || 0;
+  }
+  function takeOrigin() {
+    if (restoring) return;
+    if (origin) {
+      trail.push(origin);
+      if (trail.length > 24) trail.shift();
+      origin = null;
+    } else trail.length = 0;
+  }
+  function clearDetail() {
+    sandbox.g1?.close();
+    sandbox.liveInspection = null;
+    inspector.classList.remove('on');
+    detail = null;
+  }
+  function closeToMap() {
+    if (narrow() && right.classList.contains('p1-open')) $('inkExperienceClose').click();
+    else selectVolume('yi',false);
+    setBackButton();
+  }
+  function back() {
+    if (syncObservationWorld()) return false;
+    if (!trail.length && activeVolume !== 'place') return false;
+    if (detail?.kind === 'person' && detail.view.closeReading?.(true)) return true;
+    const previous = trail.pop();
+    if (!previous && !detail) return false;
+    clearDetail();
+    if (!previous) { closeToMap(); return true; }
+    restoring = true;
+    try {
+      restoreMap(previous.map);
+      if (previous.detail?.kind === 'person' && sandbox.g1?.restoreLocation?.(previous.detail.location)) {
+        const reading = previous.detail.reading;
+        if (reading?.open) detail?.view?.openReading(reading.active,reading);
+      } else if (previous.detail?.kind === 'object') {
+        const {plane,ref} = previous.detail;
+        if (ref.kind === 'cell') sandbox.inspectPlaneAt?.(plane,ref.x,ref.y);
+        else sandbox.inspectPlaneSubject?.(plane,ref);
+      } else if (previous.detail?.kind === 'choices') previous.detail.restore();
+      selectVolume(previous.volume);
+      right.scrollTop = previous.scroll;
+      restoreFocus(previous);
+    } finally { restoring = false; }
+    return true;
+  }
+  const navigation = {
+    syncWorld:syncObservationWorld,
+    refreshRealmStats,
+    keepsSource: volume => trail.some(location => location.volume === volume),
+    revealMap() {
+      if (narrow() && right.classList.contains('p1-open')) $('inkExperienceClose').click();
+    },
+    back,
+    follow(run) {
+      syncObservationWorld();
+      if (origin || restoring) return run();
+      const location = capture();
+      origin = location;
+      try { return run(); }
+      finally { if (location === origin) origin = null; }
+    },
+    showPerson(view) {
+      syncObservationWorld();
+      takeOrigin();
+      sandbox.liveInspection = null;
+      inspector.classList.remove('on');
+      detail = {kind:'person',view};
+      selectVolume('place');
+      if (!restoring) {
+        right.scrollTop = 0;
+        card.querySelector('[data-g1-action="expand"]')?.focus({preventScroll:true});
+      }
+    },
+    showObject(plane,ref) {
+      syncObservationWorld();
+      if (detail?.kind === 'person') sandbox.g1?.close();
+      takeOrigin();
+      detail = {kind:'object',plane,ref:{...ref}};
+      selectVolume('place');
+      if (!restoring) right.scrollTop = 0;
+    },
+    showChoices(restore) {
+      syncObservationWorld();
+      clearDetail();
+      takeOrigin();
+      detail = {kind:'choices',restore};
+      selectVolume('place');
+      if (!restoring) right.scrollTop = 0;
+    },
+    openJournal(openRow) {
+      syncObservationWorld();
+      if (activeVolume !== 'journal') takeOrigin();
+      selectVolume('journal');
+      openRow?.();
+    },
+  };
+  sandbox.observationNavigation = navigation;
+  selectVolume('yi',false);
+  listen(right,'click',event => {
+    if (!event.target.closest('button,summary,[data-watch],[data-dead],[data-recent],[data-live]') || origin || restoring) return;
+    const location = capture(event.target);
+    origin = location;
+    // An actual browser click may run microtasks between capture and the target handler.
+    win.setTimeout(() => { if (origin === location) origin = null; }, 0);
+  },true);
+  const mainStage = doc.querySelector('.stage'), lawJournal = $('inkJournal');
+  const heaven = lawJournal && mainStage ? createHeavenControls(sandbox,{app,stage:mainStage,shelf:news,journal:lawJournal,doc,
+    showFirst: visible => { firstIntro.hidden = !visible; }}) : null;
+  sandbox.v02 = heaven;
+  listen(tabs,'keydown',event => {
+    const order = [...tabs.children], index = order.indexOf(doc.activeElement);
+    if (index < 0) return;
+    const next = event.key === 'ArrowDown' ? (index+1)%order.length : event.key === 'ArrowUp'
+      ? (index+order.length-1)%order.length : event.key === 'Home' ? 0 : event.key === 'End' ? order.length-1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    switchVolume(order[next].dataset.volume);
+    order[next].focus();
+  });
+  listen(right,'click',event => {
+    const target = event.target.closest('[data-experience-target]')?.dataset.experienceTarget;
+    if (!target) return;
+    if (target === 'combat' || target === 'environment') placeEvents.open = true;
+    selectVolume(target === 'watch' ? 'gua' : target === 'journal' ? 'journal' : 'place',false);
+  },true);
   const illustration = $('inkBusanziPortrait')?.querySelector('img');
   if (illustration) {
     const old = illustration.getAttribute('src'); illustration.src = './assets/characters/busanzi/materials/busanzi_illustration.png';
     illustration.closest('button').classList.add('r1-illustrated');
     decorations.push(() => { illustration.src = old; illustration.closest('button')?.classList.remove('r1-illustrated'); });
   }
-  const backdrop = add(body, el('div', 'r1-book-backdrop')); backdrop.id = 'r1BookBackdrop'; backdrop.hidden = true;
-  const card = $('inkPersonDetail');
-  // Fixed descendants of the WebGL stage would remain below its sibling shelf.
-  // Keep the same official card node and listeners, outside that stacking context.
-  move(card, body);
-  listen(backdrop, 'click', () => card.querySelector('[data-g1-action="close"]')?.click());
+
+  listen(backdrop,'click',back);
   function syncBook() {
-    const open = card.classList.contains('on'); if (open === bookOpen) return;
-    bookOpen = open; backdrop.hidden = !open;
+    const open = card.classList.contains('on') && card.classList.contains('g1-mingpu-host');
+    if (open === bookOpen) return;
+    bookOpen = open;
+    backdrop.hidden = !open;
+    body.classList.toggle('r1-reading',open);
+    const focus = card.contains(doc.activeElement) ? doc.activeElement : null;
     if (open) {
-      bookOpener = doc.activeElement; card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', '人物命簿');
-      sandbox.render3d?.clearCameraKeys?.(); card.querySelector('[data-g1-action="close"]')?.focus({ preventScroll: true });
+      body.append(card);
+      card.setAttribute('role','dialog');
+      card.setAttribute('aria-modal','true');
+      card.setAttribute('aria-label','人物命簿');
+      sandbox.render3d?.clearCameraKeys?.();
     } else {
-      card.removeAttribute('role'); card.removeAttribute('aria-modal'); card.removeAttribute('aria-label');
-      if (bookOpener?.isConnected) bookOpener.focus({ preventScroll: true }); bookOpener = null;
+      subject.prepend(card);
+      card.removeAttribute('role');
+      card.removeAttribute('aria-modal');
+      card.removeAttribute('aria-label');
     }
+    if (focus?.isConnected) focus.focus({preventScroll:true});
   }
-  observe(card, syncBook, { attributes: true, attributeFilter: ['class'] });
-  listen(win, 'keydown', event => {
+  observe(card,syncBook,{attributes:true,attributeFilter:['class']});
+  observe(inspector,() => {
+    if (inspector.classList.contains('on') && !detail) {
+      detail = {kind:'untracked'};
+      selectVolume('place');
+    }
+  },{attributes:true,attributeFilter:['class']});
+  listen(win,'keydown',event => {
     const layer = blockingInputLayer(doc);
+    if (event.key === 'Escape' && layer === card && navigation.back()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (layer && layer !== card) {
       if (layer.id === 'inkHelp' && event.key === 'Tab') {
         const nodes = [...layer.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')].filter(n => n.tabIndex >= 0 && n.getClientRects().length);
@@ -270,17 +573,19 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
     if (!bookOpen && !settings.hidden && event.key === 'Escape') { showSettings(false); event.preventDefault(); event.stopImmediatePropagation(); return; }
     if (!bookOpen || layer !== card) return;
     if (event.key === 'Tab') {
-      const nodes = [...card.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),[tabindex="0"]')].filter(n => n.tabIndex >= 0 && n.getClientRects().length && !n.closest('[hidden]'));
+      const nodes = [...card.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,[tabindex="0"]')]
+        .filter(n => n.tabIndex >= 0 && n.getClientRects().length && !n.closest('[hidden]'));
       const first = nodes[0], last = nodes.at(-1);
       if (event.shiftKey && (doc.activeElement === first || !card.contains(doc.activeElement))) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && (doc.activeElement === last || !card.contains(doc.activeElement))) { event.preventDefault(); first?.focus(); }
     } else if (!event.ctrlKey && !event.metaKey && !event.altKey && /^[wasdqefr]$/i.test(event.key) && !event.target.closest('input,textarea,select,[contenteditable="true"]')) {
       event.preventDefault(); event.stopImmediatePropagation();
     }
-  }, true);
+  },true);
 
   function sync() {
     if (disposed) return;
+    syncObservationWorld();
     const three = !!sandbox.render3d?.active; body.dataset.r1Mode = three ? '3d' : 'canvas';
     body.dataset.r1Realm = three ? sandbox.render3d.renderer.activePlane : 'mortal';
     const quick = $('inkWanlingQuick'), sheet = three ? $('r1NativeArts') : canvasArts;
@@ -290,6 +595,7 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
       else sheet.append(daoOptions);
     }
     heaven?.sync(sheet);
+    refreshRealmStats();
     sandbox.wanlingSelection?.refresh();
     const mode = three ? sandbox.render3d.mode : sandbox.toolId;
     body.dataset.r1Tool = mode;
@@ -311,6 +617,7 @@ export function bindSecretScrollUi(sandbox, doc = document, win = window) {
     if (disposed) return; disposed = true; observers.forEach(o => o.disconnect()); listeners.forEach(remove => remove());
     heaven?.dispose();
     if (sandbox.v02 === heaven) sandbox.v02 = null;
+    if (sandbox.observationNavigation === navigation) sandbox.observationNavigation = null;
     for (const { node, parent, next } of moves.reverse()) if (parent) parent.insertBefore(node, next?.parentNode === parent ? next : null);
     decorations.reverse().forEach(restore => restore()); generated.reverse().forEach(n => n.remove());
     body.classList.remove('r1-scroll-ui', 'r1-shelf-folded');

@@ -50,13 +50,14 @@ export function createEyeLayer(sandbox, stage, doc = document) {
   const ctx = canvas.getContext('2d', { alpha: true });
   let lastDraw = -Infinity, lastSnapshot = -Infinity, lastField = '', cursor = null, objects = null, field = null;
   const labelBoxes = [];
-  function draw(now, mode, person) {
+  function draw(now, mode, person, preview) {
     const world = sandbox.world;
     const plane = sandbox.render3d?.active ? sandbox.render3d.renderer.activePlane : 'mortal';
-    if (!ctx || !world || mode === 'scenery' || plane !== 'mortal') { canvas.hidden = true; return; }
+    const showEye = mode !== 'scenery';
+    if (!ctx || !world || sandbox.committedAuthorityAvailable?.() === false || (!showEye && !preview) || plane !== 'mortal') { canvas.hidden = true; return; }
     const changed = cursor?.world !== world || cursor?.mode !== mode || cursor?.person !== person;
-    if (!changed && now - lastDraw < .09) return;
-    if (changed || now - lastSnapshot >= .5) {
+    if (!canvas.hidden && now - lastDraw < .09 && (!showEye || !changed)) return;
+    if (showEye && (changed || now - lastSnapshot >= .5)) {
       const boundsRev = world.mapProgress?.stage || 0;
       const key = `${mode}:${boundsRev}:${mode === 'qi' ? world.revision : Math.floor(world.day / 30)}`;
       if (changed || key !== lastField) field = readEyeField(world, mode);
@@ -76,6 +77,11 @@ export function createEyeLayer(sandbox, stage, doc = document) {
     canvas.hidden = false;
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.clearRect(0, 0, width, height);
+    if (preview) {
+      ctx.globalAlpha = 1;
+      ringPath(ctx, preview, plot);
+    }
+    if (!showEye) return;
     const size = Math.max(2, Math.min(6, width / 180));
     for (const cell of field.cells) {
       const p = plot(cell.x, cell.y);
@@ -107,10 +113,10 @@ export function createEyeLayer(sandbox, stage, doc = document) {
     }
   }
   return {
-    frame(now, mode, person) {
-      if (mode === 'scenery' && canvas.hidden) return;
+    frame(now, mode, person, preview) {
+      if (mode === 'scenery' && !preview && canvas.hidden) return;
       const token = beginBreakdown('render.heaven-eye');
-      try { draw(now, mode, person); } finally { endBreakdown(token); }
+      try { draw(now, mode, person, preview); } finally { endBreakdown(token); }
     },
     dispose() { canvas.remove(); cursor = null; field = null; objects = null; },
   };

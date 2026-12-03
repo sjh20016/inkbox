@@ -14,8 +14,9 @@ import { deriveConditions } from '../wanxiang/conditions.js';
 import { readEffects, EFFECT_DEFAULTS } from '../wanxiang/effects.js';
 import { createChangeDraft, previewChangeSet, commitChangeSet } from '../wanxiang/changes.js';
 import { enableWanxiang } from '../wanxiang/runtime.js';
-import { readPersonStories, resolveStoryRef } from '../wanxiang/storyReading.js';
-import { storyRefKey, personIdentitySince } from '../wanxiang/storyFacts.js';
+import { readObjectStories, readPersonStories, resolveStoryRef } from '../wanxiang/storyReading.js';
+import { storyRefKey, personIdentitySince, personRef } from '../wanxiang/storyFacts.js';
+import { createBiographyReader, createLatestTurnReader, latestCharacterTurn } from './characterBiography.js';
 export { characterKey, parseCharacterKey, resolveCharacter, createSelectionToken };
 
 /** Read-only explanations from current facts. Unknown conditions remain unproven. */
@@ -114,32 +115,86 @@ export function characterHealth(resolved, world) {
   const restText = restRemaining === null ? '养伤期限不可考' : restRemaining > 0 ? `养伤中 · 尚余 ${restRemaining.toFixed(2)} 日` : '当前无养伤期限';
   return {hp,maxHp,restUntil,restRemaining,day,state,hpText,restText};
 }
+function characterSection(resolved, world, section, token) {
+  const e = resolved.entity;
+  if (!e || !['fate','practice','bonds','edit'].includes(section)) return null;
+  const w = resolved.sourceWorld || world;
+  const day = world.day;
+  const profile = e.wanxiang || readProfile(e);
+  if (section === 'edit') {
+    return {enabled:world.wanxiang?.enabled === true,
+      edicts:HEAVEN_EDICTS.map(def => {
+        const check=checkHeavenEdict(world,token,def.id);
+        return {...def,enabled:check.ok,disabledReason:check.ok ? '' : characterReason(check.reason)};
+      })};
+  }
+  if (section === 'fate') {
+    const {attributes,root,physique,bloodlines,hexagram,personality,hobbies,states,daoSeed,traits} = profile;
+    return {profile:structuredClone({attributes,root,physique,bloodlines,hexagram,personality,hobbies,states,daoSeed,traits}),
+      mind:e.mind,fortune:e.fortune,legacyRoot:e.root?.rootName || e.rootName,observation:explainMingpu(e,w)};
+  }
+  if (section === 'practice') {
+    const rate = e.sp === 'cultivator' && resolved.accessible && w.qi ? numeric(cultivationRate(w,e)) : null;
+    return {skills:[...(profile.cultivation?.skills || [])],
+      techniques:(e.techniques || []).map(({id,name,description}) => ({id,name,description})),
+      artifacts:(e.artifacts || []).map(({id,name,grade,description}) => ({id,name,grade,description})),
+      cultivation:[['境界',realmText(e)],['修为',numeric(e.exp)],['每日修为',rate?.toFixed(3)]]};
+  }
+  const bonds = profile.bonds || [], ended = profile.experienceLedger?.bondHistory || [];
+  const latest = (profile.history || []).findLast(row => row.kind === 'natural-choice' && row.targetKey && row.cost != null);
+  const keys = new Set([...bonds,...ended,latest].map(row => row?.targetKey).filter(Boolean));
+  const people = Object.fromEntries([...keys].map(key => [key,resolveCharacter(world,key).entity?.name || '不可考']));
+  const relations = Array.isArray(e.relations) ? e.relations : importantRelations(w,e);
+  const plane = resolved.currentPlane || resolved.plane;
+  const relationTargets = e.relations instanceof Map ? [...e.relations].sort((a,b)=>Math.abs(b[1]?.score || 0)-Math.abs(a[1]?.score || 0))
+    .slice(0,8).flatMap(([id,relation])=>{
+      const target = resolveCharacter(world,characterKey(plane,id));
+      if (!target.ok || !target.entity || target.status !== 'alive') return [];
+      return [{type:relation.type,name:target.entity.name || '无名',ref:personRef(plane,target.entity)}];
+    }) : [];
+  return {day,people,relationTargets,bonds:structuredClone(bonds),ended:structuredClone(ended.slice(-12)),
+    latest:latest ? structuredClone(latest) : null,dna:structuredClone(profile.dna),
+    relations:relations.map(row => [shown(row.type),row.name || '不可考'])};
+}
 /** Snapshot values only. World and entity references never escape through the presenter. */
-export function buildCharacterViewModel(world,keyOrToken) {
+export function buildCharacterViewModel(world,keyOrToken,{brief = false, sinceDay = null, readLatest = latestCharacterTurn} = {}) {
   const token = typeof keyOrToken === 'object' ? keyOrToken : null;
   const key = token?.key ?? keyOrToken;
   const r = resolveCharacter(world,key,{token});
   if (!r.ok) return null;
   const e = r.entity || {}, level = numeric(e.level), exp = numeric(e.exp);
+  const affiliation = r.status === 'dead' || r.fateRecord ? shown(e.sectName) : e.faction ? (r.sourceWorld.factionById?.(e.faction)?.name || '所属宗门不可考') : e.sp === 'cultivator' ? '散修' : '无宗门';
+  const permissions = characterPermissions(world,r);
+  const health = characterHealth(r, world);
+  const life = personLifeFacts(e);
+  const watched = (world.watch || []).find(row => row.key === key);
+  const currentPlane = r.currentPlane || r.plane;
+  const identity = {key:r.key,id:r.id,plane:r.plane,incarnation:e.incarnation ?? null,identitySince:personIdentitySince(e),currentPlane,status:r.status,name:e.name || '不可考',canFocus:r.accessible};
+  const header = {realm:realmText(e),ageText:life?.ageText || (Number.isFinite(e.age) ? `${Math.floor(e.age / 360)} 岁` : '年龄不可考'),
+    lifespanText:life?.lifespanText || '',affiliation,stateText:e.sp === 'ghost' && r.status === 'alive' ? '鬼魂存续' : r.status === 'ascended' && !r.arrival ? '已飞升 · 去向不可定位' : STATUS[r.status]};
+  const base = {schemaVersion:1,permissions,health,identity,header,watched:!!watched};
+  if (brief) {
+    const latest = readLatest(world,r);
+    const since = sinceDay ?? watched?.lastReadDay ?? watched?.addedDay;
+    const location = r.accessible
+      ? `${planeText(currentPlane)} · ${Math.floor(e.x)}, ${Math.floor(e.y)}`
+      : e.place || '当前去向失考';
+    return freeze({...base,location,latest,since:Number.isFinite(since) ? since : null,
+      mingpu:{enabled:world.wanxiang?.enabled===true}});
+  }
   const required = level !== null && e.sp === 'cultivator' && r.status !== 'dead' && !r.fateRecord ? expToNext(level) : null;
   let rate = null;
   if (['alive','ascended'].includes(r.status) && ['mortal','upper'].includes(r.currentPlane || r.plane) && e.sp === 'cultivator' && [e.x,e.y,e.mind,e.pollution].every(Number.isFinite) && r.sourceWorld.qi) rate = numeric(cultivationRate(r.sourceWorld,e));
-  const affiliation = r.status === 'dead' || r.fateRecord ? shown(e.sectName) : e.faction ? (r.sourceWorld.factionById?.(e.faction)?.name || '所属宗门不可考') : e.sp === 'cultivator' ? '散修' : '无宗门';
   const history = (Array.isArray(e.log) ? e.log : []).map(row => ({day:numeric(row.day),kind:shown(row.kind),text:shown(row.text)}));
   const edictToken = token || createSelectionToken(world,key);
-  const permissions = characterPermissions(world,r);
-  const health = characterHealth(r, world);
   const root = e.root;
-  const life = personLifeFacts(e);
   const rootLabel = root ? `${root.rootName || '灵根'}${Number.isInteger(root.quality) && QUALITIES[root.quality] ? ` · ${QUALITIES[root.quality]}` : ''}` : e.rootName || '不可考';
   const profile = readProfile(e);
   const keys = new Set([...profile.bonds, ...(profile.experienceLedger?.bondHistory || []), ...profile.history].flatMap(row => [row.targetKey, row.actorKey, row.from, row.to]).filter(key => typeof key === 'string' && /^(mortal|upper|nether):/.test(key)));
   const people = Object.fromEntries([...keys].map(key => { const person = resolveCharacter(world,key); return [key, person.ok ? person.entity?.name || '不可考' : '不可考']; }));
   return freeze({
-    schemaVersion:1, permissions, health,
-    mingpu:{profile,people,observation:explainMingpu(e,r.sourceWorld||world),catalog:CATALOG,enabled:world.wanxiang?.enabled===true,day:world.day,fortune:e.fortune??null,mind:e.mind??null,legacyRoot:rootLabel,techniques:(e.techniques||[]).map(t=>({id:t.id??t.name,name:t.name,description:t.description})),artifacts:(e.artifacts||[]).map(a=>({id:a.id,name:a.name,grade:a.grade,description:a.description}))},
-    identity:{key:r.key,id:r.id,plane:r.plane,incarnation:e.incarnation ?? null,identitySince:personIdentitySince(e),currentPlane:r.currentPlane || r.plane,status:r.status,name:e.name || '不可考',canFocus:r.accessible},
-    header:{realm:realmText(e),ageText:life?.ageText || (Number.isFinite(e.age) ? `${Math.floor(e.age / 360)} 岁` : '年龄不可考'),lifespanText:life?.lifespanText || '',affiliation,stateText:e.sp === 'ghost' && r.status === 'alive' ? '鬼魂存续' : r.status === 'ascended' && !r.arrival ? '已飞升 · 去向不可定位' : STATUS[r.status]},
+    ...base,
+    mingpu:{profile,people,observation:explainMingpu(e,r.sourceWorld||world),enabled:world.wanxiang?.enabled===true,day:world.day,fortune:e.fortune??null,mind:e.mind??null,legacyRoot:rootLabel,techniques:(e.techniques||[]).map(t=>({id:t.id??t.name,name:t.name,description:t.description})),artifacts:(e.artifacts||[]).map(a=>({id:a.id,name:a.name,grade:a.grade,description:a.description}))},
     cultivation:{exp,required,percent:exp !== null && required !== null ? exp / required * 100 : null,rate,rateText:rate === null ? '修炼速度不可考' : `每日修为 ${rate.toFixed(3)}`,stateText:required === null || exp === null ? '修为不可考' : exp >= required ? '等待模拟突破' : '积累修为'},
     overview:[{label:'气血',value:health.hpText},{label:'养伤',value:health.restText},...(life ? [{label:'成年',value:life.adulthood},{label:'出生来历',value:personBirthOriginText(e)},...(life.identity ? [{label:'身份',value:life.identity}] : [])] : []),{label:'灵根',value:rootLabel},{label:'位置',value:r.accessible ? `${planeText(r.currentPlane || r.plane)} (${e.x}, ${e.y})` : '当前不可定位'}],
     cultivationRows:[{label:'气运',value:shown(numeric(e.fortune))},{label:'心境',value:shown(numeric(e.mind))}],
@@ -147,7 +202,6 @@ export function buildCharacterViewModel(world,keyOrToken) {
     historyCoverage:{retained:true,capped:true,cap:32,description:'仅显示正式人物日志保留的事件，不能视为完整一生'},
     relations:[{label:'所属宗门',value:affiliation},...(Array.isArray(e.relations) ? e.relations : importantRelations(r.sourceWorld,e)).map(rel => ({label:shown(rel.type),value:rel.name || '不可考'}))],
     edicts:HEAVEN_EDICTS.map(def => { const c = checkHeavenEdict(world,edictToken,def.id); return {...def,enabled:c.ok,disabledReason:c.ok ? '' : characterReason(c.reason)}; }),
-    watched:(world.watch || []).some(w => w.key === key),
   });
 }
 /** Accurate retained events and cumulative ledgers, with explicit coverage boundaries. */
@@ -169,9 +223,11 @@ export function summarizeCharacterObservation(world,keyOrToken,sinceDay = 0) {
   events.sort((a,b) => a.day - b.day);
   return freeze({key:vm?.identity.key || null,sinceDay,throughDay:numeric(world?.day),status:vm?.identity.status || 'unknown',events,coverage:{retained:true,capped:true,cap:32,complete:false},worldTotals:{deathsIncludingAscensions:numeric(ledger.total),ascensions:numeric(ledger.ascended),evictedDeadRecords:numeric(ledger.evicted)}});
 }
-export function createCharacterController({getWorld,onChange = () => {},presenter} = {}) {
+export function createCharacterController({getWorld,onChange = () => {},presenter,brief = false} = {}) {
   if (typeof getWorld !== 'function') throw new TypeError('getWorld must be a function');
-  let token = null, vm = null, destroyed = false;
+  let token = null, vm = null, destroyed = false, sinceDay = null;
+  let biography = createBiographyReader();
+  let readLatest = createLatestTurnReader();
   let storyRefs = new Map();
   let storySource = null;
   let draftSequence = 0;
@@ -179,17 +235,44 @@ export function createCharacterController({getWorld,onChange = () => {},presente
   function publish(next) { vm = next; if (!destroyed) { onChange(vm); if (vm) presenter?.render(vm); } return vm; }
   function refresh() {
     if (destroyed || !token) return null;
-    const next = buildCharacterViewModel(getWorld(),token);
+    const next = buildCharacterViewModel(getWorld(),token,{brief,sinceDay,readLatest});
     if (!next) token = null;
     return publish(next);
   }
-  function close() { drafts.clear(); storyRefs.clear(); storySource = null; token = null; publish(null); return {ok:true,viewModel:null}; }
+  function close() { drafts.clear(); storyRefs.clear(); storySource = null; token = null; biography = createBiographyReader(); readLatest = createLatestTurnReader(); publish(null); return {ok:true,viewModel:null}; }
   function handleMingpu(action) {
     if (destroyed || !token || action?.targetKey !== token.key) return {ok:false,reason:'stale-target'};
     const world=getWorld(), resolved=resolveCharacter(world,token.key,{token});
+    if (action.type === 'relation-navigate') {
+      if (!resolved.ok || !resolved.entity) return {ok:false,reason:'target-unavailable'};
+      const ref = action.ref;
+      const valid = characterSection(resolved,world,'bonds',token).relationTargets
+        .some(row=>storyRefKey(row.ref) === storyRefKey(ref));
+      if (!valid || !resolveStoryRef(world,ref).available) return {ok:false,reason:'此关系对象本世身份已失考'};
+      return {ok:true,effect:{type:'story-navigate',ref}};
+    }
+    if (['biography','biography-navigate','section'].includes(action.type)) {
+      if (!resolved.ok || !resolved.entity || (resolved.status === 'alive' && !resolved.accessible)) return {ok:false,reason:'target-unavailable'};
+      if (action.type === 'section') return {ok:true,section:characterSection(resolved,world,action.section,token)};
+      const timeline = biography(world,resolved);
+      if (action.type === 'biography') return {ok:true,timeline};
+      const ref = timeline.entries.find(entry => entry.key === action.entryKey)?.ref;
+      if (!ref) return {ok:false,reason:'原身份或原址失考'};
+      return {ok:true,effect:{type:'story-navigate',ref,entryKey:action.entryKey}};
+    }
     if (action.type === 'stories') {
       if (!resolved.ok || !resolved.entity || (resolved.status === 'alive' && !resolved.accessible)) return {ok:false,reason:'target-unavailable'};
-      const stories = readPersonStories(world,{kind:'person',plane:resolved.plane,id:resolved.id,incarnation:resolved.entity.incarnation ?? 1,identitySince:personIdentitySince(resolved.entity)});
+      const plane = resolved.currentPlane || resolved.plane;
+      const artifactRef = {kind:'artifact', plane, id:action.artifactId};
+      if (action.artifactId != null) {
+        const current = resolveStoryRef(world, artifactRef).currentRef;
+        if (!current || current.id !== resolved.entity.id || current.incarnation !== (resolved.entity.incarnation ?? 1)
+          || current.identitySince !== personIdentitySince(resolved.entity))
+          return {ok:false,reason:'此人当前未持有这件原物'};
+      }
+      const stories = action.artifactId == null
+        ? readPersonStories(world,{kind:'person',plane:resolved.plane,id:resolved.id,incarnation:resolved.entity.incarnation ?? 1,identitySince:personIdentitySince(resolved.entity)})
+        : readObjectStories(world,artifactRef);
       storyRefs = new Map(stories.cards.flatMap(card => card.related).filter(ref => ref.available === true).map(ref => [storyRefKey(ref),ref]));
       storySource = [resolved.entity.incarnation ?? 1,personIdentitySince(resolved.entity)];
       return {ok:true,stories};
@@ -220,12 +303,14 @@ export function createCharacterController({getWorld,onChange = () => {},presente
     if(action.type==='commit') {const result=commitChangeSet(world,command,{token:proof.token,draftProof:proof.changeProof});if(result.ok){drafts.delete(draft.id);refresh();}return result;}
     return {ok:false,reason:'invalid-action'};
   }
-  function select(input) {
+  function select(input,options = {}) {
     if (destroyed) return {ok:false,reason:'destroyed',message:characterReason('destroyed'),viewModel:null};
     const key = typeof input === 'string' ? input : characterKey(input?.plane,input?.entityId ?? input?.id);
     const next = createSelectionToken(getWorld(),key);
     if (!next) return {ok:false,reason:'invalid-or-inaccessible-target',message:characterReason('invalid-or-inaccessible-target'),viewModel:vm};
-    drafts.clear(); storyRefs.clear(); storySource = null; token = next; refresh(); return {ok:true,viewModel:vm,token};
+    drafts.clear(); storyRefs.clear(); storySource = null; biography = createBiographyReader(); readLatest = createLatestTurnReader();
+    token = next; sinceDay = Number.isFinite(options.sinceDay) ? options.sinceDay : null;
+    refresh(); return {ok:true,viewModel:vm,token};
   }
   function handleAction(action) {
     if (destroyed) return {ok:false,reason:'destroyed',message:characterReason('destroyed'),viewModel:null};

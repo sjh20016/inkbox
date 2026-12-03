@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-app="inkbox" data-app-version="1.0.0">
+<html lang="zh-CN" data-app="inkbox" data-app-version="0.3.0">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="app-version" content="1.0.0" />
+<meta name="app-version" content="0.3.0" />
 <link rel="icon" href="data:," />
-<title>水墨沙盒 · 坐天观井 v1.0.0</title>
+<title>坐天观井 · Inkbox V0.3 观世知命</title>
 <style>
   :root {
     --paper: #e9e0cd;
@@ -232,6 +232,13 @@
     background: linear-gradient(0deg, rgba(255,255,255,.44), rgba(233,224,205,.06));
   }
   .cluster { display: flex; align-items: center; gap: 6px; }
+  .ink-storage-panel { position: relative; }
+  .ink-storage-panel > summary { cursor: pointer; color: var(--ink-mid); white-space: nowrap; }
+  .ink-storage-panel > div {
+    position: absolute; z-index: 45; right: 0; bottom: calc(100% + 8px);
+    width: min(18rem, calc(100vw - 24px)); padding: 10px;
+    background: var(--paper); border: 1px solid var(--line-strong);
+  }
   .cluster > label { color: var(--ink-soft); letter-spacing: 1px; font-size: 11.5px; }
   button.btn {
     border: 1px solid var(--line-strong); background: rgba(255,255,255,.5); color: var(--ink-mid);
@@ -861,8 +868,9 @@
       <select id="inkSlotSelect"></select>
       <button class="btn" id="inkBtnSave">存档</button>
       <button class="btn" id="inkBtnLoad">读档</button>
-      <button class="btn" id="inkBtnExport">导出</button>
+      <button class="btn" id="inkBtnExport">导出文件</button>
       <button class="btn" id="inkBtnImport">导入</button>
+      <details class="ink-storage-panel"><summary>存档说明</summary><div id="inkStorageStatus"></div></details>
       <input type="file" id="inkImportFile" accept=".json" style="display:none" />
     </div>
   </footer>

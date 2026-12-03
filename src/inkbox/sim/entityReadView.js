@@ -133,3 +133,12 @@ export function visitNearPeers(world,actor,visit){
  }
  count(world,'spatial.lookupHits');return {complete:true,visited};
 }
+
+/** Undefined requests the original find. Null means a valid indexed miss. */
+export function effectSourceLookup(world, id) {
+ if (!Number.isSafeInteger(id) || id <= 0) return undefined;
+ const pass = current(world);
+ if (!pass) return undefined;
+ const result = resolve(world, pass, id);
+ return result.valid ? result.row?.entity ?? null : undefined;
+}

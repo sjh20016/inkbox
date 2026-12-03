@@ -1,6 +1,5 @@
 import { readJournal, receiptRevisit, personRef, resolveJournalPerson, createVow, abandonVow } from '../sim/journal.js';
 import { readObserveEcho } from '../sim/observeEcho.js';
-import { watchRows } from '../sim/watch.js';
 import { canAccess } from '../core/mapAccess.js';
 import { assertLegacyReadAllowed } from '../presentation/readView/committedStore.js';
 import { storyRefKey } from '../wanxiang/storyFacts.js';
@@ -58,13 +57,13 @@ export function createJournalPanel(sb, doc = document) {
     const now = performance.now();
     if (!force && !changed && now - last < 2000) return;
     last = now;
-    const journal = readJournal(world), echo = readObserveEcho(world), rows = watchRows(world);
+    const journal = readJournal(world), echo = readObserveEcho(world);
     const receipts = [...receiptsOf(journal).map(r => ({ ...r, source: 'journal' })), ...echo.marks.map(r => ({ ...r, kind: 'drain', source: 'echo' }))].sort((a, b) => b.day - a.day || b.id - a.id);
     const discarded = journal.discardedReceipts + (journal.objectReceipts?.discardedReceipts || 0) + (echo.discardedMarks || 0);
     const projections = receipts.map(r => r.source === 'journal' && opened.has(`receipt-${r.id}`) ? receiptRevisit(world, r) : null);
-    const next = JSON.stringify([journal, echo, rows.map(r => [r.entry.key, r.entry.name, r.state]), projections]);
+    const next = JSON.stringify([journal, echo, projections]);
     if (next === signature) return;
-    if (!force && !changed && content.contains(doc.activeElement)) return;
+    if (!force && !changed && (content.contains(doc.activeElement) || sb.observationNavigation?.keepsSource('journal'))) return;
     signature = next;
     const rail = root.closest('.rail'), scroll = rail?.scrollTop;
     const active = content.contains(doc.activeElement) ? doc.activeElement : null;
@@ -80,7 +79,7 @@ export function createJournalPanel(sb, doc = document) {
         : result ? `<h5>当时直接改变</h5>${lines(result.direct)}<h5>同一对象的后续</h5>${lines(result.following)}<h5>尚待查实</h5>${lines(result.uncertain)}${result.targets.map((t, n) => button('target', `${r.id}:${n}`, t.type === 'story-person' ? `回访 ${t.ref.name || '人物'}` : targetLabels[t.type], targetKey(t))).join(' ')}` : '') + '</details>';
     }).join('');
     const vowHtml = v => `<div class="journal-vow"><strong>${esc(v.kind === 'settlement' ? '守一方烟火' : '待一人破境')} · ${esc(v.name)}</strong><p>${esc(when(v.createdDay))} 立愿 · ${esc(states[v.status] || v.status)}${v.endedDay != null ? ` · ${esc(when(v.endedDay))}` : ` · 待至 ${esc(when(v.dueDay))}`}</p>${v.result || v.note ? `<p>${esc(v.result || v.note)}</p>` : ''}${button('vow-locate', v.id, '回访')}${v.status === 'active' ? ' ' + button('abandon', v.id, '弃愿') : ''}</div>`;
-    content.innerHTML = `<p class="journal-intro">留下一笔，记住一人或一处地方。岁月过去之后，可以回来看看。</p><section><h4>我落过的笔</h4>${receiptHtml || '<p>尚无笔录。有效落笔后，可在这里回看。</p>'}${discarded ? `<p>已有 ${esc(discarded)} 笔旧详录超出保留窗口。</p>` : ''}</section><section><h4>我记挂的</h4>${rows.map(r => button('watch', r.entry.key, r.entry.name)).join(' ') || '<p>尚未记挂人物。</p>'}${echo.focus ? button('place', echo.focus.settlementId, `◆ ${echo.focus.name}`) : '<p>尚未记挂地方。</p>'}</section><section><h4>我在等的事</h4>${journal.vows.active.map(vowHtml).join('') || '<p>尚无行愿。可从人物卡或聚落卡立愿。</p>'}<details data-journal-detail="archive" ${opened.has('archive') ? 'open' : ''}><summary>已结束的行愿（${journal.vows.archive.length}）</summary>${journal.vows.archive.slice().reverse().map(vowHtml).join('') || '<p>尚无归档。</p>'}</details></section>`;
+    content.innerHTML = `<section><h4>落笔记录</h4>${receiptHtml || '<p>尚无其他笔录。</p>'}${discarded ? `<p>已有 ${esc(discarded)} 笔旧详录超出保留窗口。</p>` : ''}</section><section><h4>行愿</h4>${journal.vows.active.map(vowHtml).join('') || '<p>可从人物或聚落立愿。</p>'}<details data-journal-detail="archive" ${opened.has('archive') ? 'open' : ''}><summary>已结束的行愿（${journal.vows.archive.length}）</summary>${journal.vows.archive.slice().reverse().map(vowHtml).join('') || '<p>尚无归档。</p>'}</details></section>`;
     if (rail && scroll != null) rail.scrollTop = scroll;
     if (activeDetail) [...content.querySelectorAll('[data-journal-detail]')].find(d => d.dataset.journalDetail === activeDetail)?.querySelector('summary')?.focus({ preventScroll: true });
     if (activeKey?.[0]) [...content.querySelectorAll('[data-journal-action]')].find(b => b.dataset.journalAction === activeKey[0] && b.dataset.id === activeKey[1])?.focus({ preventScroll: true });
@@ -96,9 +95,7 @@ export function createJournalPanel(sb, doc = document) {
   content.addEventListener('click', e => {
     const b = e.target.closest('[data-journal-action]'); if (!b || readableWorld(world) !== world || world !== sb.world) return;
     const id = b.dataset.id, data = readJournal(world), action = b.dataset.journalAction;
-    if (action === 'watch') sb.openWatchRow(id);
-    else if (action === 'place') sb.observeEcho?.locate?.(Number(id));
-    else if (action === 'echo') { doc.getElementById('inkJournalEchoDetail').open = true; sb.observeEcho?.openMark?.(id); }
+    if (action === 'echo') { doc.getElementById('inkJournalEchoDetail').open = true; sb.observeEcho?.openMark?.(id); }
     else if (action === 'abandon') { const result = abandonVow(world, id); notify(result.message); if (result.ok) { dirty(); sb.publishCommittedEdit?.(); } signature = ''; refresh(true); }
     else if (action === 'vow-locate') { const v = [...data.vows.active, ...data.vows.archive].find(v => String(v.id) === id); if (v) locate({ ...v.ref, type: v.kind === 'settlement' ? 'settlement' : 'person' }); }
     else if (action === 'target') {
@@ -123,7 +120,9 @@ export function createJournalPanel(sb, doc = document) {
       const ref = makeRef(); if (!ref) { notify('原身份已不可考，无法立愿。'); return; }
       const result = createVow(cardWorld, kind, ref); notify(result.message); if (result.ok) { dirty(); sb.publishCommittedEdit?.(); signature = ''; refresh(true); }
     });
-    (panel.querySelector('.inspect-head') || panel.firstElementChild)?.after(control);
+    const secondary = panel.querySelector('[data-character-secondary]');
+    if (secondary) secondary.append(control);
+    else (panel.querySelector('.inspect-head') || panel.firstElementChild)?.after(control);
   }
   return { refresh, open() { root.open = true; refresh(true); },
     appendSettlementActions(panel, id, plane = 'mortal') { if (plane !== 'mortal') return; appendAction(panel, '立愿 · 守一方烟火', () => ({ id, plane }), 'settlement', `settlement:${plane}:${id}`); },

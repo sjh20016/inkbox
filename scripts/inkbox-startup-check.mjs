@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { LAUNCH_MODES, buildUrl, normalizePort, resolveMode } from './inkbox-launch.mjs';
+import { APP } from '../src/inkbox/core/config.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENTRY_FILES = [
@@ -63,7 +64,7 @@ try {
   if (!html.includes('<html lang="zh-CN" data-app="inkbox"')) {
     throw new Error('根入口没有返回 Inkbox 页面');
   }
-  if (!html.includes('data-app-version="1.0.0"') || !html.includes('./src/inkbox/main.js')) {
+  if (!html.includes(`data-app-version="${APP.version}"`) || !html.includes('./src/inkbox/main.js')) {
     throw new Error('Inkbox HTML 缺少统一版本号或模块入口');
   }
 
@@ -110,7 +111,7 @@ try {
     if (normalizePort(input) !== expected) throw new Error(`端口解析错：${input} → ${normalizePort(input)}`);
   }
 
-  console.log(`Inkbox startup OK · / → v1.0.0 · ${ENTRY_FILES.length} 个入口资源可加载 · 启动器 ${Object.keys(LAUNCH_MODES).length} 个模式映射正确`);
+  console.log(`Inkbox startup OK · / → v${APP.version} · ${ENTRY_FILES.length} 个入口资源可加载 · 启动器 ${Object.keys(LAUNCH_MODES).length} 个模式映射正确`);
 } finally {
   if (server.exitCode === null) server.kill('SIGTERM');
   await Promise.race([

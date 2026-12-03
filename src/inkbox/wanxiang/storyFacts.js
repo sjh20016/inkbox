@@ -7,6 +7,7 @@ export const storyPlane = (world, plane = 'mortal') => plane === 'mortal' ? worl
 export const validStoryDay = day => Number.isFinite(day) && day >= 0;
 const text = value => String(value ?? '').slice(0, 480);
 const positive = n => Number.isSafeInteger(n) && n > 0;
+const storyPlanes = ['mortal','upper','nether'];
 export const personIdentitySince = entity => validStoryDay(entity?.possessedBy?.day) ? entity.possessedBy.day : null;
 
 // sourceOrder is a read-side position in an official ordered history, never a
@@ -56,9 +57,36 @@ export function personRef(plane, entity) {
     incarnation: positive(entity.incarnation) ? entity.incarnation : 1, identitySince:personIdentitySince(entity) };
 }
 export function storyRefKey(ref) {
-  if (!ref || !['mortal','upper','nether'].includes(ref.plane) || !positive(ref.id)) return null;
+  if (!ref || !storyPlanes.includes(ref.plane)) return null;
+  if (ref.kind === 'place') return Number.isSafeInteger(ref.x) && Number.isSafeInteger(ref.y)
+    ? `place:${ref.plane}:${ref.x}:${ref.y}` : null;
+  if (!positive(ref.id)) return null;
   if (!['person','site','artifact','settlement','settlement-ruin','faction'].includes(ref.kind)) return null;
   return `${ref.kind}:${ref.plane}:${ref.id}${ref.kind === 'person' ? `:${ref.incarnation ?? 'unknown'}:${ref.identitySince ?? 'native'}` : ''}`;
+}
+
+/** Artifact IDs belong to a realm. A rift assigns a new ID on transfer. */
+export function findStoryArtifact(world, ref) {
+  const plane = storyPlane(world, ref.plane);
+  if (!plane) return {artifact:null, reason:'位面没有保留'};
+  const matches = [];
+  for (const artifact of plane.artifacts || []) {
+    if (artifact?.id === ref.id) matches.push({artifact, owner:null});
+  }
+  for (const owner of plane.entities || []) {
+    for (const artifact of owner.artifacts || []) {
+      if (artifact?.id === ref.id) matches.push({artifact, owner});
+    }
+  }
+  if (matches.length !== 1) return {artifact:null, reason:matches.length ? '原物归属记录不唯一' : '原物已不在该界目录，跨界后会换号，不能判定是否朽坏'};
+  const {artifact, owner} = matches[0];
+  const shared = storyPlanes.some(name => {
+    if (name === ref.plane) return false;
+    const other = storyPlane(world, name);
+    return other?.artifacts?.includes(artifact) || other?.entities?.some(entity => entity.artifacts?.includes(artifact));
+  });
+  if (shared) return {artifact:null, reason:'同一原物同时出现在不同界，归属记录不唯一'};
+  return {artifact, owner, coherent:owner ? artifact.ownerId === owner.id && owner.hp > 0 : artifact.ownerId === 0};
 }
 
 /** A name never resolves an identity. Missing incarnation proof disables a jump. */

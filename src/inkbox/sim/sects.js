@@ -115,6 +115,7 @@ export function foundSect(world, x, y, founder, rng, { fixture = false } = {}) {
     }),
     'sect',
     founder,
+    {plane:world.plane || 'mortal',x:Math.floor(x),y:Math.floor(y),factionId:sect.id},
   );
   return sect;
 }

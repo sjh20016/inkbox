@@ -45,6 +45,11 @@ async function importText(text) {
     input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true;`);
 }
 
+async function writeAutoFixture(expression) {
+  return page(`const k=window.inkbox,io=await import('./src/inkbox/io/save.js'),slots=await import('./src/inkbox/io/slotBackend.js');
+    await slots.writeSlot('auto',JSON.stringify(${expression}),{});k.refreshSlots();return true;`);
+}
+
 try {
   fs.mkdirSync(downloads, { recursive: true });
   if (!process.env.INKBOX_URL) {
@@ -79,14 +84,14 @@ try {
     return result;
   });
   await check('Actual autoSave captures before async codec and guards concurrent saves', async () => {
-    const result = await page(`const k=window.inkbox,io=await import('./src/inkbox/io/save.js'),
-      {APP}=await import('./src/inkbox/core/config.js'),original=Storage.prototype.setItem;
-      let writes=0;Storage.prototype.setItem=function(key,value){if(key===APP.saveKey+':auto')writes++;return original.call(this,key,value);};
+    const result = await page(`const k=window.inkbox,io=await import('./src/inkbox/io/save.js');
+      await io.prepareSlotStorage();const original=IDBObjectStore.prototype.put;
+      let writes=0;IDBObjectStore.prototype.put=function(row,...rest){if(row?.slot==='auto')writes++;return original.call(this,row,...rest);};
       try{const pending=k.autoSave();const guarded=k.autoSaving;await k.autoSave();
         k.life.rng();k.rng();k.advanceState.rift+=.25;k.world.day+=1;
         await pending;const w=await io.loadFromStorage('auto'),saved=io.savedRuntimeOf(w);
         return {writes,guarded,released:!k.autoSaving,saved:saved.state,day:w.day};
-      }finally{Storage.prototype.setItem=original;}`);
+      }finally{IDBObjectStore.prototype.put=original;}`);
     assert(result.guarded && result.released); assert.equal(result.writes, 1);
     assert.deepEqual(result.saved, report.checks[0].evidence.checkpoint);
     assert.equal(result.day, result.saved.day); return result;
@@ -126,16 +131,15 @@ try {
     return {filename:file,bytes:exported.length,...result};
   });
   await check('Quota failure keeps previous auto-slot and reports failure', async () => {
-    const result=await page(`const k=window.inkbox,{APP}=await import('./src/inkbox/core/config.js'),key=APP.saveKey+':auto',
-      before=localStorage.getItem(key),original=Storage.prototype.setItem;
-      Storage.prototype.setItem=function(name,value){if(name===key)throw new DOMException('G8 quota injection','QuotaExceededError');return original.call(this,name,value);};
-      try{await k.autoSave();return {same:localStorage.getItem(key)===before,released:!k.autoSaving,toast:k.toast};}
-      finally{Storage.prototype.setItem=original;}`);
+    const result=await page(`const k=window.inkbox,slots=await import('./src/inkbox/io/slotBackend.js');
+      const before=await slots.readSlot('auto'),original=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(row,...rest){if(row?.slot==='auto')throw new DOMException('G8 quota injection','QuotaExceededError');return original.call(this,row,...rest);};
+      try{await k.autoSave();return {same:await slots.readSlot('auto')===before,released:!k.autoSaving,toast:k.toast};}
+      finally{IDBObjectStore.prototype.put=original;}`);
     assert(result.same && result.released && /自动存档失败/.test(result.toast));return result;
   });
   await check('Old auto-slot without runtime loads with an explicit compatibility notice', async () => {
-    await page(`const io=await import('./src/inkbox/io/save.js'),{APP}=await import('./src/inkbox/core/config.js');
-      localStorage.setItem(APP.saveKey+':auto',JSON.stringify(io.serializeWorld(window.inkbox.world)));window.inkbox.refreshSlots();return true;`);
+    await writeAutoFixture('io.serializeWorld(k.world)');
     await load('auto');
     const result=await page(`return {toast:window.inkbox.toast,state:window.inkbox.captureRuntime()};`);
     assert(/旧存档无运行状态/.test(result.toast));assert.deepEqual(result.state.advance,{upper:0,nether:0,rift:0,wraith:0});return result;
@@ -145,9 +149,8 @@ try {
       'p.runtime.day+=1','p.runtime.life=null','p.runtime.exact=false'];
     const results=[];
     for (const mutation of mutations) {
-      await page(`const k=window.inkbox,io=await import('./src/inkbox/io/save.js'),{APP}=await import('./src/inkbox/core/config.js');
-        window.__g8Stable=JSON.stringify(k.captureRuntime());const p=io.serializeWorld(k.world,{}, {runtime:k.captureRuntime()});
-        ${mutation};localStorage.setItem(APP.saveKey+':auto',JSON.stringify(p));k.refreshSlots();return true;`);
+      await writeAutoFixture(`(()=>{window.__g8Stable=JSON.stringify(k.captureRuntime());const p=io.serializeWorld(k.world,{}, {runtime:k.captureRuntime()});
+        ${mutation};return p;})()`);
       await load('auto',false);
       const result=await page(`return {same:JSON.stringify(window.inkbox.captureRuntime())===window.__g8Stable,toast:window.inkbox.toast};`);
       assert(result.same && /读取失败/.test(result.toast));results.push({mutation,...result});
@@ -167,6 +170,28 @@ try {
     assert(result.replaced&&result.identity&&result.ownership);assert.deepEqual(result.first,result.second);
     assert.deepEqual(result.second.advance,{upper:0,nether:0,rift:0,wraith:0});return result;
   });
+  for (const input of (process.env.INKBOX_V021_G8_LEGACY_FIXTURES || '').split(';').filter(Boolean)) {
+    await check(`Actual picker imports archived mortal checkpoint ${path.basename(input)}`, async () => {
+      const source=JSON.parse(fs.readFileSync(input,'utf8'));
+      const {day,seed,runtime}=source;
+      assert(!source.upper&&!source.nether&&runtime.exact&&runtime.upperLife===null);
+      await page('inkbox.qol.resetDirty();window.__g8Before=inkbox.world;return true;');
+      await browser.cdp.send('Page.setInterceptFileChooserDialog',{enabled:true});
+      await click('#inkBtnImport');
+      assert(await browser.waitFor('return !!inkbox.importRequest;'));
+      const {root}=await browser.cdp.send('DOM.getDocument',{depth:0});
+      const {nodeId}=await browser.cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector:'#inkImportFile'});
+      await browser.cdp.send('DOM.setFileInputFiles',{nodeId,files:[path.resolve(input)]});
+      assert(await browser.waitFor('return inkbox.world!==window.__g8Before&&!inkbox.qol.isBusy("inkBtnImport");',{timeoutMs:30000}));
+      const result=await page(`const k=inkbox,s=k.captureRuntime();return {day:k.world.day,seed:k.world.seed,
+        people:k.world.entities.length,life:s.life,player:s.player,streams:s.streams.mortal,childRealms:!!k.world.upper&&!!k.world.nether,toast:k.toast};`);
+      assert.equal(result.day,day);assert.equal(result.seed,seed);
+      assert.deepEqual(result.life,runtime.life);assert.equal(result.player,runtime.player);
+      assert.deepEqual(result.streams,runtime.streams.mortal);
+      assert(result.childRealms&&/未保存的上界和幽冥/.test(result.toast));
+      return {day,seed,people:result.people,childRealms:result.childRealms};
+    });
+  }
   report.consoleErrors=browser.errors();assert.deepEqual(report.consoleErrors,[]);
   report.screenshot=await browser.screenshot(path.join(output,'g8c1-save-acceptance.png'));
   report.pass=true;

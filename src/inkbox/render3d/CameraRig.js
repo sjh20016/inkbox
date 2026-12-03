@@ -76,6 +76,19 @@ export class CameraRig {
     this.camera.position.add(delta); target.add(delta);
   }
   cancelFocus() { this.focus = null; }
+  observationView() {
+    return { position:this.camera.position.toArray(), target:this.controls.target.toArray(), zoom:this.camera.zoom };
+  }
+  restoreObservationView(view) {
+    this.cancelFocus();
+    this.accessTransition = null;
+    this.camera.position.fromArray(view.position);
+    this.controls.target.fromArray(view.target);
+    this.camera.zoom = view.zoom;
+    this.clampAccessTarget();
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+  }
   rotate(angle) {
     this.cancelFocus(); const offset = this.camera.position.clone().sub(this.controls.target);
     offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);

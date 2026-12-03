@@ -9,7 +9,6 @@ export const MAX_PORT_CANDIDATES = 8;
 export const MAX_CACHED_ROUTE_POINTS = 16384;
 const WATER_LANDINGS = 4;
 const MAX_ROUTE_CACHE = 96;
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const geographies = new WeakMap();
 
 function stateFor(world) {
@@ -25,7 +24,8 @@ function stateFor(world) {
 export function invalidateTransitGeography(world) {
   if (!world || (typeof world !== 'object' && typeof world !== 'function')) return;
   const state = stateFor(world);
-  if (!state.dirty) state.version++;
+  if (!state.dirty || state.restoredRoute) state.version++;
+  state.restoredRoute = false;
   state.dirty = true;
   state.routes.clear();
   state.routePoints = 0;
@@ -34,6 +34,13 @@ export function invalidateTransitGeography(world) {
 /** Monotonic edit epoch for journey owners that only replan when geography changes. */
 export function transitGeographyVersion(world) {
   return world ? (geographies.get(world)?.version ?? 0) : 0;
+}
+
+/** A restored valid route can depend on an epoch before topology is rebuilt. */
+export function bindRestoredTransitVersion(world) {
+  const state = stateFor(world);
+  state.restoredRoute = true;
+  return state.version;
 }
 
 /** Read-only counters. Reading stats never causes a topology build. */
@@ -84,27 +91,34 @@ function navigable(world, i) {
   return permanentDepth(world, i) >= MIN_NAVIGABLE_DEPTH;
 }
 
-function neighbors(world, i) {
-  const x = i % world.w, y = Math.floor(i / world.w), out = [];
-  for (const [dx, dy] of DIRS) {
-    const nx = x + dx, ny = y + dy;
-    if (inside(world, nx, ny)) out.push(ny * world.w + nx);
-  }
-  return out;
+function writeNeighbors(world, i, out) {
+  const width = world.w, x = i % width;
+  let count = 0;
+  // Right, left, down, up is the original breadth-first tie order.
+  if (x + 1 < width) out[count++] = i + 1;
+  if (x > 0) out[count++] = i - 1;
+  if (i + width < world.size) out[count++] = i + width;
+  if (i >= width) out[count++] = i - width;
+  return count;
 }
 
 function buildTopology(world, state) {
   const land = new Int32Array(world.size); land.fill(-1);
   const water = new Int32Array(world.size); water.fill(-1);
   const queue = new Int32Array(world.size);
+  const adjacent = new Int32Array(4);
   let component = 0, nodes = 0;
   for (let start = 0; start < world.size; start++) {
     if (land[start] !== -1 || !walkable(world, start)) continue;
     let head = 0, tail = 0; queue[tail++] = start; land[start] = component;
     while (head < tail) {
       const i = queue[head++]; nodes++;
-      for (const n of neighbors(world, i)) if (land[n] === -1 && walkable(world, n)) {
-        land[n] = component; queue[tail++] = n;
+      const count = writeNeighbors(world, i, adjacent);
+      for (let index = 0; index < count; index++) {
+        const n = adjacent[index];
+        if (land[n] !== -1 || !walkable(world, n)) continue;
+        land[n] = component;
+        queue[tail++] = n;
       }
     }
     component++;
@@ -118,8 +132,12 @@ function buildTopology(world, state) {
     while (head < tail) {
       const i = queue[head++], x = i % world.w, y = Math.floor(i / world.w);
       minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); nodes++;
-      for (const n of neighbors(world, i)) if (water[n] === -1 && navigable(world, n)) {
-        water[n] = component; queue[tail++] = n;
+      const count = writeNeighbors(world, i, adjacent);
+      for (let index = 0; index < count; index++) {
+        const n = adjacent[index];
+        if (water[n] !== -1 || !navigable(world, n)) continue;
+        water[n] = component;
+        queue[tail++] = n;
       }
     }
     waterSizes[component] = tail;
@@ -128,7 +146,7 @@ function buildTopology(world, state) {
   }
   const topology = { land, water, waterSizes, waterSpans, nodes,
     bytes: land.byteLength + water.byteLength + waterSizes.byteLength + waterSpans.byteLength };
-  state.topology = topology; state.dirty = false; state.builds++;
+  state.topology = topology; state.dirty = false; state.restoredRoute = false; state.builds++;
   state.routes.clear();
   state.routePoints = 0;
   return topology;
@@ -150,13 +168,18 @@ function reconstruct(prev, end) {
 
 function bfs(world, start, allowed, target) {
   const prev = new Int32Array(world.size); prev.fill(-2);
+  const adjacent = new Int32Array(4);
   const queue = new Int32Array(world.size); let head = 0, tail = 0;
   queue[tail++] = start; prev[start] = -1;
   while (head < tail) {
     const i = queue[head++];
     if (target(i)) return reconstruct(prev, i);
-    for (const n of neighbors(world, i)) if (prev[n] === -2 && allowed(n)) {
-      prev[n] = i; queue[tail++] = n;
+    const count = writeNeighbors(world, i, adjacent);
+    for (let index = 0; index < count; index++) {
+      const n = adjacent[index];
+      if (prev[n] !== -2 || !allowed(n)) continue;
+      prev[n] = i;
+      queue[tail++] = n;
     }
   }
   return null;
@@ -170,28 +193,31 @@ function landPath(world, start, end) {
 function landAccess(world, start, topology) {
   const dist = new Int16Array(world.size); dist.fill(-1);
   const prev = new Int32Array(world.size); prev.fill(-2);
+  const adjacent = new Int32Array(4);
   const queue = new Int32Array(world.size); let head = 0, tail = 0;
   if (!walkable(world, start)) return [];
   queue[tail++] = start; dist[start] = 0; prev[start] = -1;
   const byComponent = new Map();
   while (head < tail) {
     const i = queue[head++], depth = dist[i];
-    const waterTiles = neighbors(world, i).filter(n => {
-      const comp = topology.water[n];
-      return comp >= 0 && topology.waterSizes[comp] >= MIN_NAVIGABLE_WATER_CELLS
-        && topology.waterSpans[comp] >= MIN_NAVIGABLE_WATER_SPAN;
-    });
-    if (waterTiles.length) {
-      const path = reconstruct(prev, i);
-      for (const water of waterTiles) {
-        const comp = topology.water[water], candidates = byComponent.get(comp) || [];
-        candidates.push({ land: i, water, path, depth });
-        byComponent.set(comp, candidates);
-      }
+    const count = writeNeighbors(world, i, adjacent);
+    let path;
+    for (let index = 0; index < count; index++) {
+      const water = adjacent[index], comp = topology.water[water];
+      if (comp < 0 || topology.waterSizes[comp] < MIN_NAVIGABLE_WATER_CELLS
+        || topology.waterSpans[comp] < MIN_NAVIGABLE_WATER_SPAN) continue;
+      path ??= reconstruct(prev, i);
+      const candidates = byComponent.get(comp) || [];
+      candidates.push({ land: i, water, path, depth });
+      byComponent.set(comp, candidates);
     }
     if (depth >= MAX_PORT_ACCESS_STEPS) continue;
-    for (const n of neighbors(world, i)) if (dist[n] < 0 && walkable(world, n)) {
-      dist[n] = depth + 1; prev[n] = i; queue[tail++] = n;
+    for (let index = 0; index < count; index++) {
+      const n = adjacent[index];
+      if (dist[n] >= 0 || !walkable(world, n)) continue;
+      dist[n] = depth + 1;
+      prev[n] = i;
+      queue[tail++] = n;
     }
   }
   const groups = [...byComponent.values()].map(group => {
@@ -211,14 +237,19 @@ function landAccess(world, start, topology) {
 function waterPathsToTargets(world, start, comp, targets, topology, state) {
   state.waterSearches++;
   const prev = new Int32Array(world.size); prev.fill(-2);
+  const adjacent = new Int32Array(4);
   const queue = new Int32Array(world.size); let head = 0, tail = 0, remaining = targets.size;
   const paths = new Map();
   queue[tail++] = start; prev[start] = -1;
   while (head < tail && remaining > 0) {
     const i = queue[head++];
     if (targets.has(i)) { paths.set(i, reconstruct(prev, i)); remaining--; }
-    for (const n of neighbors(world, i)) if (prev[n] === -2 && topology.water[n] === comp) {
-      prev[n] = i; queue[tail++] = n;
+    const count = writeNeighbors(world, i, adjacent);
+    for (let index = 0; index < count; index++) {
+      const n = adjacent[index];
+      if (prev[n] !== -2 || topology.water[n] !== comp) continue;
+      prev[n] = i;
+      queue[tail++] = n;
     }
   }
   return paths;

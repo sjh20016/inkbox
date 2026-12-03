@@ -16,6 +16,7 @@ import { renderFrame } from '../presentation/readView/index.js';
 import { SPECIES, SPECIES_INFO } from '../core/config.js';
 import { realmIndexFor } from '../core/cultivation.js';
 import { INK_RGB, toCss } from './palette.js';
+import { Camera } from './camera.js';
 // 空间裂缝（阶段三）。半径**现算**：`rift.radius` 按契约**不存在**，
 // 读它永远得到 `undefined`，画出来是空的、而且**不报错**——
 // 本项目「字段存在 ≠ 字段生效」的典型坑。公式的唯一真源在 `sim/rifts.js`
@@ -280,10 +281,14 @@ export class UnitsLayer {
 
     const relief = camera.relief;
     const rs = camera.reliefScale || 10;
-    for (let y = 0; y < world.h; y += 1) {
+    const hasRectangularAccess = camera.canAccess === Camera.prototype.canAccess;
+    const bounds = hasRectangularAccess ? camera.accessBounds() : null;
+    const minX = Math.max(0, bounds?.x0 ?? 0), maxX = Math.min(w - 1, bounds?.x1 ?? w - 1);
+    const minY = Math.max(0, bounds?.y0 ?? 0), maxY = Math.min(world.h - 1, bounds?.y1 ?? world.h - 1);
+    for (let y = minY; y <= maxY; y += 1) {
       const base = y * w;
-      for (let x = 0; x < w; x += 1) {
-        if (camera.canAccess && !camera.canAccess(x, y)) continue;
+      for (let x = minX; x <= maxX; x += 1) {
+        if (!hasRectangularAccess && camera.canAccess && !camera.canAccess(x, y)) continue;
         const i = base + x;
         const id = owner[i];
         if (!id) continue;

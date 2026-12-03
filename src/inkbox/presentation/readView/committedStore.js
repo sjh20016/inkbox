@@ -37,22 +37,44 @@ function validateTopology(s) {
   if (changed) throw new Error('Child World topology changed; explicitly dispose and rebuild committed session');
 }
 function geometryFor(world, terrain, previous, cost) {
-  const change = previous ? terrain.changes() : terrain.initial();
+  const layoutChanged = previous && (previous.w !== world.w || previous.h !== world.h);
+  const change = previous && !layoutChanged ? terrain.changes() : terrain.initial();
   let layers = previous?.layers;
   if (change?.full) {
-    layers = change.layers;
-    if (cost) for (const data of Object.values(layers)) { cost.terrainCopiedElements += data.length; cost.terrainCopiedLayers++; }
+    const next = {};
+    for (const [name, data] of Object.entries(change.layers)) {
+      const prior = layers?.[name];
+      next[name] = prior?.length === data.length && data.every((value, i) => Object.is(value, prior[i])) ? prior : data;
+      if (cost && next[name] !== prior) { cost.terrainCopiedElements += data.length; cost.terrainCopiedLayers++; }
+    }
+    layers = Object.freeze(next);
   }
   else if (change) {
     const next = { ...layers }, mutable = {};
     for (const block of change.blocks) {
-      if (!mutable[block.layer]) {
-        mutable[block.layer] = layers[block.layer].slice();
-        if (cost) { cost.terrainCopiedElements += mutable[block.layer].length; cost.terrainCopiedLayers++; }
+      const prior = mutable[block.layer] || next[block.layer];
+      const width = block.x1 - block.x0 + 1;
+      // The journal often merges distant notifications into a full layer.
+      // Its frozen block already owns the exact committed values. Reuse it
+      // instead of slicing the old layer and rewriting every cell in JS.
+      if (block.x0 === 0 && block.y0 === 0 && block.x1 === world.w - 1
+        && block.y1 === world.h - 1 && block.data.length === world.size && Object.isFrozen(block.data)) {
+        if (!block.data.every((value, i) => Object.is(value, prior[i]))) {
+          next[block.layer] = block.data;
+          delete mutable[block.layer];
+          if (cost) { cost.terrainCopiedElements += block.data.length; cost.terrainCopiedLayers++; }
+        }
+        continue;
       }
-      const data = mutable[block.layer], width = block.x1 - block.x0 + 1;
-      for (let y = block.y0; y <= block.y1; y++) for (let x = block.x0; x <= block.x1; x++)
-        data[y * world.w + x] = block.data[(y - block.y0) * width + x - block.x0];
+      for (let y = block.y0; y <= block.y1; y++) for (let x = block.x0; x <= block.x1; x++) {
+        const index = y * world.w + x, value = block.data[(y - block.y0) * width + x - block.x0];
+        if (Object.is((mutable[block.layer] || next[block.layer])[index], value)) continue;
+        if (!mutable[block.layer]) {
+          mutable[block.layer] = next[block.layer].slice();
+          if (cost) { cost.terrainCopiedElements += mutable[block.layer].length; cost.terrainCopiedLayers++; }
+        }
+        mutable[block.layer][index] = value;
+      }
     }
     for (const [layer, data] of Object.entries(mutable)) next[layer] = Object.freeze(data);
     layers = Object.freeze(next);
@@ -63,16 +85,25 @@ function geometryFor(world, terrain, previous, cost) {
     if (cost) for (const data of Object.values(layers)) { cost.terrainCopiedElements += data.length; cost.terrainCopiedLayers++; }
   }
   const terrainRevision = (previous?.terrainRevision || 0) + (change || !terrain.subscription ? 1 : 0);
+  const stage = world.mapProgress?.stage;
+  if (previous && !change && terrain.subscription && !layoutChanged
+    && previous.seed === (world.seed >>> 0) && Object.is(previous.reliefScale, world.reliefScale)
+    && previous.plane === (world.plane || 'mortal')
+    && (previous.mapProgress !== undefined) === !!world.mapProgress && previous.mapProgress?.stage === stage) {
+    if (cost) cost.geometryReused++;
+    return previous;
+  }
+  if (cost) cost.geometryRebuilt++;
   return Object.freeze({ committedGeometry: true, w: world.w, h: world.h, seed: world.seed >>> 0,
     reliefScale: world.reliefScale, plane: world.plane || 'mortal', terrainRevision,
-    mapProgress: world.mapProgress ? Object.freeze({ stage: world.mapProgress.stage }) : undefined,
+    mapProgress: world.mapProgress ? Object.freeze({ stage }) : undefined,
     layers, ...layers });
 }
 function publish(s) {
   if (s.disposed || s.fault) throw new Error('Committed session requires explicit recovery');
   const publishSpan = beginBreakdown('readView.publishComplete');
   const cost = frameBreakdownEnabled() ? { commitSequence: s.sequence + 1, planes: 0, entityCopies: 0,
-    terrainCopiedElements: 0, terrainCopiedLayers: 0, estimatedPrimitiveBytes: 0, estimatedObjects: 0 } : null;
+    terrainCopiedElements: 0, terrainCopiedLayers: 0, geometryReused: 0, geometryRebuilt: 0, estimatedPrimitiveBytes: 0, estimatedObjects: 0 } : null;
   const sequence = s.sequence + 1, frames = {};
   try {
     validateTopology(s);

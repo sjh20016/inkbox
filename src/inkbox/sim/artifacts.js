@@ -275,10 +275,16 @@ function takenNames(world) {
 
 // ── 内部小工具 ───────────────────────────────────────────
 
-function pushHistory(a, day, kind, who, location = null, actorId = 0) {
+function artifactActorIdentity(actor) {
+  const since = actor.possessedBy?.day;
+  return [actor.incarnation ?? 1, Number.isFinite(since) && since >= 0 ? since : null];
+}
+
+function pushHistory(a, day, kind, who, location = null, actorId = 0, actor = null) {
   const entry = [day, kind, who || null];
   if (location) entry.push(location);
   if (actorId > 0) entry[4] = actorId;
+  if (location && actor) entry[5] = artifactActorIdentity(actor);
   (a.history ||= []).push(entry);
   if (a.history.length > HISTORY_CAP) a.history.splice(0, a.history.length - HISTORY_CAP);
 }
@@ -363,7 +369,7 @@ export function forgeArtifact(world, owner, rng, opts = {}) {
     heldSince: world.day,
     spirit: null,
     history: [[world.day, 'forged', owner.name || null,
-      { plane: world.plane || 'mortal', x: Math.floor(owner.x), y: Math.floor(owner.y) }, owner.id]],
+      { plane: world.plane || 'mortal', x: Math.floor(owner.x), y: Math.floor(owner.y) }, owner.id, artifactActorIdentity(owner)]],
     lostDay: -1,
     x: owner.x,
     y: owner.y,
@@ -413,7 +419,7 @@ export function claimGroundArtifact(world, entity, artifactId, rng, kind = 'foun
   if (a.ownerId > 0) {
     const location = Number.isFinite(x) && Number.isFinite(y)
       ? { plane: world.plane || 'mortal', x: Math.floor(x), y: Math.floor(y) } : null;
-    pushHistory(a, world.day, 'lost', owner?.name || a.ownerName, location, a.ownerId);
+    pushHistory(a, world.day, 'lost', owner?.name || a.ownerName, location, a.ownerId, owner);
   }
   // Replace the array so callers dropping a whole inventory can finish iterating it.
   if (owner?.artifacts?.includes(a)) owner.artifacts = owner.artifacts.filter(item => item !== a);
@@ -495,7 +501,7 @@ export function giveTo(world, entity, a, rng, kind = 'gained') {
   a.ownerName = entity.name || null;
   a.heldSince = world.day;
   a.lostDay = -1;
-  pushHistory(a, world.day, kind, entity.name || null, location, entity.id);
+  pushHistory(a, world.day, kind, entity.name || null, location, entity.id, entity);
   entity.artifacts.push(a);
   // 幽冥法宝携带的功法：新主人当场习得（凡间法宝没有 `technique`，恒为 no-op）。
   // ⚠️ 放在**收下之后**：被拒（`return false`）时不该白送一门功法。

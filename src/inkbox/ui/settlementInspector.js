@@ -2,6 +2,7 @@
 import { settlementCondition } from '../world/settlementState.js';
 import { villageSociety } from '../sim/sectEconomy.js';
 import { wanlingVillageInfluence } from '../world/wanlingInfluence.js';
+import { settlementInterventionRows } from './v03InterventionFacts.js';
 
 const LEVELS = ['', '村落', '集镇', '城池', '王都'];
 const STATUS = { normal: '正常', damaged: '受灾', disaster: '受灾', recovering: '恢复中', declining: '衰弱', ruin: '遗址', ruins: '遗址' };
@@ -52,6 +53,7 @@ export function settlementInspectCard(world, village, isRuin = false) {
     } else rows.push(['真实援助', '尚无援助记录，原因未查明']);
   }
   rows.push(['建设等级', LEVELS[village.level] || '未知'], ['成立', date(village.foundedDay)]);
+  rows.push(['@section', '灾后回访'], ...settlementInterventionRows(world, village, isRuin));
   rows.push(['@section', '地方沿革']);
   if (!history.length) rows.push(['@history', '尚无留存的地方沿革']);
   for (const event of history.slice(-5)) rows.push(['@history', `${date(event.day)}　${event.text}`]);

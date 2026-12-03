@@ -12,7 +12,7 @@ const active = law => law?.status === 'active';
 function state(world) { return world.heavenLaws ||= {version:1,nextId:1,revision:0,entries:[]}; }
 function invalidate(world) { state(world).revision++; indices.delete(world); }
 function sample(world,law,label) {
-  const inside = (x,y) => Math.hypot(x-law.x,y-law.y) <= law.radius;
+  const inside = (x,y) => (Math.floor(x)-law.x)**2+(Math.floor(y)-law.y)**2 <= law.radius**2;
   const people=(world.entities||[]).filter(e=>e.hp>0 && inside(e.x,e.y));
   const sects=(world.factions||[]).filter(s=>(s.leylines||[]).some(id=>{
     const line=world.leylineById(id);return line&&inside(line.x,line.y);
@@ -67,6 +67,15 @@ export function stepHeavenLaws(world) {
     if(world.day>=law.endDay)changed=close(world,law,'expired')||changed;
   }
   return changed;
+}
+// Read-only projection, produced only as part of a complete ReadFrame publication.
+export function readHeavenLawFacts(world) {
+  return Object.freeze((world.heavenLaws?.entries || []).slice(-32).map(law => Object.freeze({
+    ...law,
+    observations: Object.freeze(law.observations.map(row => Object.freeze({ ...row }))),
+    rawQi: world.qi?.[world.idx(law.x, law.y)] ?? null,
+    factor: heavenLawFactorAt(world, law.x, law.y),
+  })));
 }
 function index(world) {
   const s=world.heavenLaws;

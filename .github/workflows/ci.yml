@@ -157,6 +157,9 @@ jobs:
       - name: 天道归位 V0.2 天宪、精确续接、天眼、近讯与因缘
         run: npm run test:v02
 
+      - name: 观世知命 V0.3 提交态、存档保护、观察与天宪
+        run: npm run test:v03
+
       - name: W0.1 真实物种、山林生态、道途活动与存档
         run: npm run test:w01
       - name: T0 地理通达、真实行程、货物守恒与存档

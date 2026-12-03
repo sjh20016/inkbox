@@ -74,6 +74,8 @@ export function addWatch(world, entity, day) {
     lastKnownPlane: 'mortal',
     lastKnownId: entity.id,
     lastReadDay: d,
+    incarnation:entity.incarnation ?? 1,
+    identitySince:entity.possessedBy?.day ?? null,
   });
   return { ok: true };
 }
@@ -172,6 +174,13 @@ export function resolveWatch(world, entry) {
   if (!world || !entry) return { state: 'unknown', label: '已不可考' };
   const alive = findEntity(world, entry.lastKnownId);
   if (alive) {
+    const since = alive.possessedBy?.day ?? null;
+    const exact = Number.isSafeInteger(entry.incarnation);
+    const changed = exact ? (alive.incarnation ?? 1) !== entry.incarnation || since !== (entry.identitySince ?? null)
+      : Number.isFinite(since) && Math.floor(since) >= (entry.addedDay ?? -Infinity);
+    if (changed) {
+      return {state:'unknown',label:'原本世已不可考',identityChanged:true};
+    }
     if (alive.possessionScar && alive.possessionScar.mode === 'possess') {
       return { state: 'possessed', label: '异魂占身', entity: alive };
     }
@@ -193,6 +202,16 @@ export function resolveWatch(world, entry) {
 /** 记挂列表的派生视图（面板直接吃它）。 */
 export function watchRows(world) {
   return ensureWatch(world).map((entry) => ({ entry, ...resolveWatch(world, entry) }));
+}
+
+export function latestWatchChange(row) {
+  const entity = row?.entity || row?.dead || row?.ghost;
+  const fact = (entity?.log || []).reduce((latest,item) => WATCH_MAJOR_KINDS.has(item?.kind)
+    && Number.isFinite(item.day) && (!latest || item.day >= latest.day) ? item : latest,null);
+  const day = row?.dead?.died ?? row?.upper?.day ?? row?.ghost?.ghostOf?.deathDay;
+  if (Number.isFinite(day) && (!fact || day >= fact.day))
+    return {day,kind:'watch-state',text:row.label,terminal:true};
+  return fact;
 }
 
 /**

@@ -63,6 +63,13 @@ export function createCreationMenuView(root, { onAction } = {}) {
     option.value = item.id; preset.append(option);
   });
   preset.value = "medium"; presetField.append(preset);
+  const storageNote = el(doc, "p", "g2-creation__note",
+    "广境长期游玩可能超出浏览器槽位容量。槽位适合快速保存，建议定期导出文件备份。");
+  storageNote.id = "g2-creation-storage-note";
+  storageNote.setAttribute("aria-live", "polite");
+  preset.setAttribute("aria-describedby", storageNote.id);
+  const syncStorageNote = () => { storageNote.hidden = preset.value !== 'expanse'; };
+  syncStorageNote();
   const terrainField = el(doc, "label", "g2-creation__field");
   terrainField.append(el(doc, "span", "", "地貌预设"));
   const terrain = el(doc, "select", "g2-creation__input");
@@ -86,7 +93,7 @@ export function createCreationMenuView(root, { onAction } = {}) {
   const submit = el(doc, "button", "g2-creation__button g2-creation__button--primary", "落笔开天");
   submit.type = "submit";
   formActions.append(submit, button(doc, "返回", "home", "g2-creation__button g2-creation__button--quiet"));
-  form.append(createHeading, seedField, presetField, terrainField, scenarioField, progressiveField, explanation, formActions);
+  form.append(createHeading, seedField, presetField, storageNote, terrainField, scenarioField, progressiveField, explanation, formActions);
   create.append(form);
   const saves = el(doc, "div", "g2-creation__page");
   const savesHeading = el(doc, "h2", "", "旧卷重读");
@@ -137,6 +144,7 @@ export function createCreationMenuView(root, { onAction } = {}) {
   }
   frame.addEventListener("click", onClick);
   form.addEventListener("submit", onSubmit);
+  preset.addEventListener("change", syncStorageNote);
   showPage("home");
   return {
     setSeed(value) { if (!disposed) { seed.value = String(value); seed.focus(); } },
@@ -149,6 +157,7 @@ export function createCreationMenuView(root, { onAction } = {}) {
         seed.value = String(host.seed);
       }
       if (Object.hasOwn(host, "preset") && doc.activeElement !== preset) preset.value = String(host.preset);
+      syncStorageNote();
       if (Object.hasOwn(host, "terrainPreset") && doc.activeElement !== terrain) terrain.value = String(host.terrainPreset);
       if (Object.hasOwn(host, "progressive") && doc.activeElement !== progressive) progressive.checked = !!host.progressive;
       setText(recent, host.recentWorld ? "最近一卷 · " + String(host.recentWorld.name ?? "未命名天地") :
@@ -178,6 +187,7 @@ export function createCreationMenuView(root, { onAction } = {}) {
     destroy() {
       if (disposed) return;
       disposed = true; frame.removeEventListener("click", onClick);
+      preset.removeEventListener("change", syncStorageNote);
       form.removeEventListener("submit", onSubmit);
       frame.remove();
     },

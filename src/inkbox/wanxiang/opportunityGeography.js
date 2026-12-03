@@ -1,5 +1,20 @@
-import { planTransitRoute } from '../world/transitGeography.js';
+import { bindRestoredTransitVersion, planTransitRoute, transitGeographyVersion } from '../world/transitGeography.js';
 import { startWorkMetric, endWorkMetric, countWorkMetric } from '../sim/workMetrics.js';
+
+const encounterPlans = new WeakMap();
+
+export function encounterPlanDay(world, participant) {
+  const plan = encounterPlans.get(participant);
+  return plan?.version === transitGeographyVersion(world) ? plan.day : null;
+}
+
+export function rememberEncounterPlan(world, participant) {
+  encounterPlans.set(participant, { version:transitGeographyVersion(world), day:world.day });
+}
+
+export function restoreEncounterPlan(world, participant, day) {
+  encounterPlans.set(participant, { version:bindRestoredTransitVersion(world), day });
+}
 
 /** Encounter movement currently uses Life.moveTowards, so only a land route is executable. */
 export function opportunityLandRoute(world, actor, site) {

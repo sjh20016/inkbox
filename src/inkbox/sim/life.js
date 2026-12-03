@@ -3,9 +3,10 @@ import { emitCommittedFact } from '../wanxiang/experiences.js';
 import { reduceIncomingDamage, postCombatHit } from '../wanxiang/damage.js';
 import { stepLegendTravel } from '../wanxiang/legend.js';
 import { initializeBornProfile } from '../wanxiang/runtime.js';
-import { readEffects } from '../wanxiang/effects.js';
+import { readEffects, readPerception } from '../wanxiang/effects.js';
 import { stepEncounterTravel } from '../wanxiang/encounters.js';
 import { enterSite } from './sites.js';
+import { heavenLawFactorAt } from './heavenLaws.js';
 import { nearestSeekSite } from './siteSearch.js';
 import { workMetricsEnabled, startWorkMetric, endWorkMetric, countWorkMetric, recordWorkDt } from './workMetrics.js';
 import { beginEntityReadPass, endEntityReadPass, syncEntityReadPosition } from './entityReadView.js';
@@ -64,7 +65,7 @@ import {
   isDryBuildableSettlementTile, isHabitableSettlementCenter, liveSettlementHouseType,
 } from '../world/settlementState.js';
 import { aidSettlement, archiveSettlement, repairSettlementHouse, settlementHistory } from './settlementResilience.js';
-import { wanlingVillageInfluence, isWanlingHostile } from '../world/wanlingInfluence.js';
+import { wanlingVillageInfluence, wanlingResonanceAt, isWanlingHostile } from '../world/wanlingInfluence.js';
 import { stepDaoTravel, yieldDaoActivityToTransit } from './daoActivities.js';
 import { stableWanlingHash } from '../core/wanlingCatalog.js';
 import { activeJourneyForEntity } from '../world/transitState.js';
@@ -1063,7 +1064,7 @@ export class Life {
         }
       }
       if (roll < 0.8) {
-        const spot = this.findBestTile(e, 16, (i) => world.qi[i] + (world.struct[i] ? -0.4 : 0));
+        const spot = this.cultivationSpot(e);
         if (spot) return { x: spot[0] + 0.5, y: spot[1] + 0.5, state: 'cultivate', duration: 22 + r() * 26 };
       }
     }
@@ -1084,9 +1085,103 @@ export class Life {
       }
     }
 
+    const reunion = this.pastFriendPlan(e);
+    if (reunion) return reunion;
+
     const spot = this.findBestTile(e, 14, (i) => world.fertility(i) * 1.2 + r() * 0.3);
     if (spot) return { x: spot[0] + 0.5, y: spot[1] + 0.5, state: 'forage', duration: 10 + r() * 16 };
     return { x: e.x + (r() * 2 - 1) * 8, y: e.y + (r() * 2 - 1) * 8, state: 'wander', duration: 8 + r() * 10 };
+  }
+
+  pastFriendPlan(e) {
+    const world = this.world;
+    const past = e.pastLife;
+    // An occasional idle choice, after all existing seek/cultivate/home plans.
+    if (!this.grid || !past?.remembered || past.choice === 'refuse' || e.possessedBy
+      || e._ascended || !(e.age < e.lifespan) || e.hp < e.maxHp * 0.8
+      || ![SPECIES.HUMAN, SPECIES.CULTIVATOR].includes(e.sp)
+      || (Math.floor(world.day / 30) + e.id) % 4 !== 0) return null;
+    const key = `past-friend-seek:${Math.floor(world.day / 360)}`;
+    if (e.log?.some(row => row.key === key)) return null;
+    let target = null;
+    this.forEachNear(e.x, e.y, 8, other => {
+      if (target || other === e || other.hp <= 0 || other.possessedBy || other._ascended
+        || !(other.age < other.lifespan) || ![SPECIES.HUMAN, SPECIES.CULTIVATOR].includes(other.sp)
+        || Math.hypot(other.x - e.x, other.y - e.y) <= 2 || past.met?.includes(other.id)) return;
+      const rel = e.relations?.get(other.id);
+      if (!rel || rel.score < 50 || !['mentor', 'disciple', 'lover', 'kin', 'peer'].includes(rel.type)
+        || !past.bonds?.some(([id, type]) => id === other.id && type === rel.type)) return;
+      // A short known route must be walkable throughout. Abandon at the next
+      // ordinary decision if terrain or the friend's position changes.
+      for (let step = 1; step <= 16; step++) {
+        const x = Math.floor(e.x + (other.x - e.x) * step / 16);
+        const y = Math.floor(e.y + (other.y - e.y) * step / 16);
+        if (!world.inside(x, y) || !canAccess(world, x, y) || !world.isWalkable(world.idx(x, y))) return;
+      }
+      target = other;
+    });
+    if (!target) return null;
+    const text = `忆起旧缘，试往近处寻访【${target.name}】；能否相逢仍待行路。`;
+    if (!recordLifeEvent(world, e, 'past-friend-seek', text, { semanticKey: key,
+      location: { plane: world.plane || 'mortal', x: Math.floor(target.x), y: Math.floor(target.y) } })) return null;
+    world.record(`【${e.name}】${text}`, 'reincarn', e);
+    return { x: target.x, y: target.y, state: 'wander', duration: 8 };
+  }
+
+  cultivationSpot(e) {
+    const world = this.world;
+    const score = i => world.qi[i] + (world.struct[i] ? -0.4 : 0);
+    const affected = world.heavenLaws?.entries?.some(law => law.status === 'active'
+      && world.day < law.endDay
+      && Math.abs(law.x - e.x) <= law.radius + 17
+      && Math.abs(law.y - e.y) <= law.radius + 17);
+    if (!affected) return this.findBestTile(e, 16, score);
+
+    // Reuse exactly the existing local sample and its random draws. The actor
+    // compares nearby accessible ground, never a map-wide list of law regions.
+    const anchored = !!(e.faction || e.clan || [...(e.relations?.values() || [])]
+      .some(rel => ['mentor', 'disciple', 'lover', 'kin'].includes(rel.type) && rel.score >= 50));
+    const currentFactor = heavenLawFactorAt(world, e.x, e.y);
+    // The location-dependent factor used by cultivationRate. Personal root,
+    // equipment and mind multipliers are constant during this choice.
+    const locationYield = (x, y) => 0.35 + 1.35 * ((world.qi[world.idx(x, y)] || 0.3)
+      + wanlingResonanceAt(world, x, y));
+    const knownEnemies = [];
+    if (e.relations?.size && this.grid) this.forEachNear(e.x, e.y, 16, other => {
+      const rel = e.relations.get(other.id);
+      if (other.hp > 0 && rel?.score < 0 && ['enmity', 'rival'].includes(rel.type)) knownEnemies.push(other);
+    });
+    let baseSpot = null;
+    let baseScore = -Infinity;
+    let changed = false;
+    const spot = this.findBestTile(e, 16, i => {
+      const raw = score(i);
+      const x = i % world.w;
+      const y = Math.floor(i / world.w);
+      if (raw > baseScore) { baseScore = raw; baseSpot = [x, y]; }
+      const factor = heavenLawFactorAt(world, x, y);
+      if (factor === 1 && currentFactor === 1) return raw;
+      changed = true;
+      if (!canAccess(world, x, y)) return -Infinity;
+      // An existing enemy near the destination is a known personal risk.
+      if (knownEnemies.some(enemy => Math.hypot(enemy.x - x, enemy.y - y) < 8)) return -Infinity;
+      const distance = Math.hypot(x + 0.5 - e.x, y + 0.5 - e.y);
+      const travelCost = distance * (anchored ? 0.014 : 0.004);
+      return raw + locationYield(x, y) * (factor - 1) / 1.35 - travelCost;
+    });
+    if (!changed || !spot || !baseSpot) return baseSpot;
+    const improvement = (locationYield(...spot) * heavenLawFactorAt(world, ...spot)
+      - locationYield(...baseSpot) * heavenLawFactorAt(world, ...baseSpot)) / 1.35;
+    if (improvement < (anchored ? 0.12 : 0.04)) return baseSpot;
+    if (spot[0] !== baseSpot[0] || spot[1] !== baseSpot[1]) {
+      const location = { plane: world.plane || 'mortal', x: spot[0], y: spot[1] };
+      const text = `比较近处实际灵机收益，择向（${location.x}，${location.y}）修炼；${anchored ? '兼顾师门家族牵绊' : '兼顾路途耗费'}。`;
+      if (recordLifeEvent(world, e, 'environment-choice', text,
+        { semanticKey: `environment-choice:${Math.floor(world.day / 360)}`, location })) {
+        world.record(`【${e.name}】${text}`, 'cultivation', e, location);
+      }
+    }
+    return spot;
   }
 
   pickFleeTarget(e, threat) {
@@ -1221,7 +1316,7 @@ export class Life {
   }
 
   findEnemy(e, radius) {
-    const perception=readEffects(e,{day:this.world.day,world:this.world},'perception');
+    const perception=readPerception(e,{day:this.world.day,world:this.world});
     radius = radius*perception.perception+(perception.detectRadius||0);
     // ── 养伤：不出战，也不逃 ──────────────────────────────
     // 「败退」的兑现方式。**必须放在本函数内部、而不是调用点**：
@@ -1240,14 +1335,14 @@ export class Life {
       // 灵兽护食守土，不会跨半张地图追杀凡人。
       // 早先不限距离时，九十头灵兽能把整个人口在四十年内吃干净。
       if (other.sp === SPECIES.BEAST && e.sp !== SPECIES.BEAST) {
-        if (!isWanlingHostile(this.world,other,e)) return false;
         if (d > BEAST_AGGRO_RANGE) return false;
+        if (!isWanlingHostile(this.world,other,e)) return false;
         found = other;
         return true;
       }
       if (e.sp === SPECIES.BEAST && other.sp !== SPECIES.BEAST) {
-        if (!isWanlingHostile(this.world,e,other)) return false;
         if (d > BEAST_AGGRO_RANGE) return false;
+        if (!isWanlingHostile(this.world,e,other)) return false;
         found = other;
         return true;
       }

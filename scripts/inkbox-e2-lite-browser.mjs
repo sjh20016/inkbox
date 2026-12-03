@@ -18,11 +18,25 @@ const report = { checks: [], pass: false, browserPath: 'Browser plugin not avail
 let server, browser;
 const page = code => browser.js('return (async()=>{' + code + '})();', { timeoutMs: 90000 });
 async function click(selector) {
-  const p = await page('let e=document.querySelector(' + JSON.stringify(selector) + ');if(!e||e.disabled)throw Error("Unavailable control: "+' + JSON.stringify(selector) + ');e.scrollIntoView({block:"nearest"});await new Promise(requestAnimationFrame);e=document.querySelector(' + JSON.stringify(selector) + ');if(!e)throw Error("Control changed: "+' + JSON.stringify(selector) + ');const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height};');
-  assert(p.w > 0 && p.h > 0, 'visible control ' + selector);
+  const p = await page(`const selector=${JSON.stringify(selector)};
+    let e=document.querySelector(selector);if(!e||e.disabled)throw Error('Unavailable control: '+selector);
+    const aim=()=>{const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+      return {x,y,reachable:r.width>0&&r.height>0&&e.contains(document.elementFromPoint(x,y))};};
+    e.scrollIntoView({block:'nearest'});await new Promise(requestAnimationFrame);
+    e=document.querySelector(selector);if(!e)throw Error('Control changed: '+selector);
+    let target=aim();
+    if(!target.reachable&&e.closest('.rail')) {
+      e.scrollIntoView({block:'center'});await new Promise(requestAnimationFrame);
+      e=document.querySelector(selector);if(!e)throw Error('Control changed: '+selector);
+      target=aim();
+    }
+    return target;`);
+  assert(p.reachable, 'visible and pointer-reachable control ' + selector);
   await browser.click(p.x, p.y);
 }
 async function openDetails(selector) {
+  if (selector.startsWith('#inkJournal') && await page('return document.querySelector("#r1Volume-journal")?.hidden===true;'))
+    await click('#r1VolumeTab-journal');
   if (!await page('return document.querySelector(' + JSON.stringify(selector) + ').open;')) await click(selector + ' > summary');
   assert(await browser.waitFor('return !!document.querySelector(' + JSON.stringify(selector) + ')?.open;'), 'opened detail ' + selector);
 }
@@ -46,6 +60,8 @@ async function closeCards() {
   for (const selector of ['#inkInspectClose', '#inkPersonDetail [data-g1-action="close"]']) {
     if (await page('const e=document.querySelector(' + JSON.stringify(selector) + ');return !!e&&e.getClientRects().length>0;')) await click(selector);
   }
+  if (await page('return !!document.querySelector("#inkPersonDetail.on")&&!!document.querySelector(".r1-observation-back")?.getClientRects().length;'))
+    await click('.r1-observation-back');
 }
 try {
   fs.mkdirSync(out, { recursive: true });
@@ -110,6 +126,8 @@ try {
       assert(receipt.changedPeople > 0); await openDetails('#inkJournal');
       await openDetails('#inkJournalContent [data-journal-detail="receipt-' + receipt.id + '"]');
       await click('#inkJournalContent [data-journal-detail="receipt-' + receipt.id + '"] [data-journal-action="target"][data-id="' + receipt.id + ':1"]');
+      if (await page('return !!document.querySelector("#inkPersonDetail .g1-character__more");'))
+        await openDetails('#inkPersonDetail .g1-character__more');
       await click('#inkPersonDetail .journal-card-actions button');
       if (await page('const e=document.querySelector(\'#inkPersonDetail [data-g1-action="watch"]\');return !!e&&!e.disabled;')) await click('#inkPersonDetail [data-g1-action="watch"]');
       const active = await page('return inkbox.world.journal.vows.active;');
@@ -165,12 +183,15 @@ try {
       const result = await page('const k=inkbox,io=await import("./src/inkbox/io/save.js"),bad=io.serializeWorld(k.world);bad.journal.v=99;window.__e2BeforeBad=k.world;k.qol.resetDirty();const input=document.querySelector("#inkImportFile"),dt=new DataTransfer();dt.items.add(new File([JSON.stringify(bad)],"bad-journal.json",{type:"application/json"}));input.files=dt.files;input.dispatchEvent(new Event("change",{bubbles:true}));return true;');
       assert(result); assert(await browser.waitFor('return !inkbox.qol.isBusy("inkBtnImport")'));
       assert(await page('return inkbox.world===window.__e2BeforeBad;'));
-      if (await page('return document.querySelector("#inkJournal").open;')) await click('#inkJournalTitle');
+      if (await page('return document.querySelector("#inkJournal").open;')) {
+        await openDetails('#inkJournal');
+        await click('#inkJournalTitle');
+      }
       assert(await page('const html=document.querySelector("#inkJournalContent").innerHTML;inkbox.advanceDays(3);inkbox.journal.refresh(false);return html===document.querySelector("#inkJournalContent").innerHTML;'));
       await page('inkbox.newWorld("small",62028,{progressive:false});inkbox.setSpeed(0);return true;');
       await openDetails('#inkJournal');
       const final = await page('return {empty:!inkbox.world.journal,text:document.querySelector("#inkJournalContent").innerText,overflow:document.documentElement.scrollWidth>innerWidth+1,overlay:!!document.querySelector("vite-error-overlay")};');
-      assert(final.empty && final.text.includes('尚无笔录') && !final.overflow && !final.overlay);
+      assert(final.empty && /尚无(?:其他)?笔录/.test(final.text) && !final.overflow && !final.overlay);
       return final;
     });
     const errors = browser.errors(); report.checks.push({ name: label + ' console', pass: errors.length === 0, errors });

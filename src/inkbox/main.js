@@ -7,7 +7,7 @@
 import { APP, LIMITS, TIME, WORLD_PRESETS, SEA_LEVEL, SPECIES_INFO, TERRAIN_INFO, TERRAIN, STRUCT, INK } from './core/config.js';
 import { REALMS, realmLabel, pollutionLabel, POLLUTION_ASCEND_LIMIT } from './core/cultivation.js';
 import { rngStream } from './core/noise.js';
-import { captureRuntimeState, restoreRuntimeState } from './sim/runtimeState.js';
+import { captureRuntimeState } from './sim/runtimeState.js';
 import { generateWorld } from './world/worldgen.js';
 import { enableWanxiang } from './wanxiang/runtime.js';
 import { initializePlayableScenario } from './world/playableScenarios.js';
@@ -137,8 +137,8 @@ import { sectSupplyFacts } from './ui/sectSupplyFacts.js';
 import { drawRealmView, drawSelectHint } from './render/realmViewLayer.js';
 import { toCss } from './render/palette.js';
 import {
-  saveToStorage, loadFromStorage, exportFile, importFile, listSlots, deleteSlot,
-  savedRuntimeOf,
+  loadFromStorage, exportFile, importFile, listSlots, prepareSlotStorage, storageCapabilities, lastStorageReadError,
+  savedRuntimeOf, restoreImportedRuntime,
 } from './io/save.js';
 import {
   CAUSAL_TOOL_IDS, createInterventionOutcome, measureChangedCells,
@@ -160,13 +160,14 @@ import {
   hideDeadBiographyPanel, downloadTextPanel, refreshBusanziPanel, bindBusanziTogglePanel,
   bindBusanziPortraitPanel, bindBusanziActionsPanel,
   refreshSlotsPanel, setupSectionTogglesPanel, refreshRecentPanel,
-  showCharacterChoicesPanel, showCharacterRelationsPanel,
+  showCharacterChoicesPanel, showCharacterRelationsPanel, bindSlotDeleteControl,
 } from './ui/railPanels.js';
 // QoL 控制器（DOM 侧）：Escape 分层 / UI 偏好 / 最近看过 / dirty / 确认条 /
 // Toast 定位 / 忙碌按钮 / 世界信息。**判定**在 `ui/qolState.js`（零 import 纯逻辑），
 // 本文件只跟这个控制器说话——不直接 import `qolState.js`，免得判定散回主程序。
 import { createQol } from './ui/qol.js';
 import { createCreationHost } from './ui/r1/creationHost.js';
+import { createStorageSafety, persistStorageSnapshot } from './ui/v03Storage.js';
 // T2：卜算子独立三维形象入口。这里只是**懒加载门面**：不 import three、不拉 GLB，
 // 玩家第一次点面板上的肖像时才动态加载（见 render3d/busanzi/BusanziViewerHost.js）。
 import { createBusanziViewerHost } from './render3d/busanzi/BusanziViewerHost.js';
@@ -463,10 +464,13 @@ class Sandbox {
       throw new TypeError('存档运行状态损坏或不完整');
     }
     const prepared = { world, life: new Life(world, rngStream(world.seed ^ 0xa5a5a5a5)),
-      upperLife: world.upper ? new UpperLife(world.upper) : null,
+      upperLife: world.upper && !saved.mortalOnly ? new UpperLife(world.upper) : null,
       advanceState: createAdvanceState(), playerRng: rngStream(PLAYER_RNG_SEED), note: '' };
     if (saved.status === 'absent') prepared.note = ' · 旧存档无运行状态，随机与时钟自读档处重新起算';
-    else restoreRuntimeState(saved.state, prepared);
+    else {
+      restoreImportedRuntime(saved, prepared);
+      if (saved.mortalOnly) prepared.note = ' · 已续接凡间，未保存的上界和幽冥从生成状态起演';
+    }
     return prepared;
   }
 
@@ -1297,6 +1301,9 @@ class Sandbox {
     //    而按钮本身早该拦住（Q39 那句注释说的就是这个）。
     const slotSelect = $('inkSlotSelect');
     if (slotSelect) slotSelect.addEventListener('change', () => this.refreshSlots());
+    bindSlotDeleteControl(this, slotSelect);
+    this.storageSafety = createStorageSafety(this, { mount: $('inkStorageStatus') });
+
     $('inkBtnSave').addEventListener('click', () => {
       const slot = $('inkSlotSelect').value || 'auto';
       const requestedWorld = this.world;
@@ -1307,8 +1314,7 @@ class Sandbox {
         return this.qol.runOnce('inkBtnSave', async () => {
           const savedIdentity = { seed: requestedWorld.seed, day: requestedWorld.day };
           const savedEditRevision = this.qol.editRevision();
-          // 运行期检查点与世界本体在同一同步段取（saveToStorage 在首个 await 前序列化）。
-          const result = await saveToStorage(requestedWorld, slot, { name: slot }, this.captureRuntime());
+          const result = await persistStorageSnapshot(this, requestedWorld, slot, { name: slot });
           if (result.ok) {
             // Q24：往**侧索引**里记一笔「这一格现在是仙历几年 / 什么种子」。
             // 它不进正式存档、不改 `save.js` 的 schema——只是槽位旁边那一行小字。
@@ -1316,7 +1322,7 @@ class Sandbox {
             // 报的是**落盘**体积（压缩后）。压缩比必须一起给出来，否则
             // 「同一个世界，存档怎么突然只剩三分之一」会被当成丢了数据。
             const ratio = result.bytes > 0 ? (result.rawBytes / result.bytes).toFixed(1) : '1.0';
-            let msg = `已存档到「${this.qol.slotLabel(slot)}」· ${(result.bytes / 1024).toFixed(0)} KB`
+            let msg = `已存档到「${this.qol.slotLabel(slot)}」· ${result.backend || 'localStorage'} · ${(result.bytes / 1024).toFixed(0)} KB`
               + (result.codec === 'gzip'
                 ? `（压缩 ${ratio}×）`
                 : `（明文·${plainSaveTag(result.fallbackReason)}）`);
@@ -1324,7 +1330,7 @@ class Sandbox {
             // 就是 `encoded.length`），不是估算——估出来的数在「快满了」这一刻
             // 恰恰最不准，而这一刻正是它唯一有用的时候。
             const used = listSlots().reduce((n, s) => n + (s.bytes || 0), 0);
-            const warn = this.qol.quotaWarning(used, 0);
+            const warn = result.backend === 'IndexedDB' ? '' : this.qol.quotaWarning(used, 0);
             if (warn) msg += ` · ${warn}`;
             if (this.world === requestedWorld && this.qol.editRevision() !== savedEditRevision)
               msg += ' · 保存期间有新落笔，仍有未保存改动';
@@ -1334,7 +1340,7 @@ class Sandbox {
           } else {
             // Q22：失败必须说人话。「浏览器空间不足」是这里最常见的一条，
             // 而 `QuotaExceededError` 的原文在各浏览器里长得都不一样（还可能是英文）。
-            this.notify(`存档失败 · ${this.qol.describeSaveError(result.error)}`, 8000);
+            this.notify(`存档失败 · ${this.qol.describeSaveError(result.error)} · 可导出文件备份`, 8000);
           }
           this.refreshSlots();
           this.qol.syncUndoState();
@@ -1358,7 +1364,7 @@ class Sandbox {
           const requestedRevision = this.qol.editRevision();
           const world = await loadFromStorage(slot);
           if (!world) {
-            this.notify(`「${this.qol.slotLabel(slot)}」没有存档`);
+            this.notify(lastStorageReadError() ? `读取失败 · ${lastStorageReadError()} · 已保留当前世界` : `「${this.qol.slotLabel(slot)}」没有存档`, 8000);
             return;
           }
           if (this.world !== requestedWorld || this.qol.editRevision() !== requestedRevision) {
@@ -1616,28 +1622,15 @@ class Sandbox {
     this.notify(this.camera.relief ? '立体视图：能看清山有多高' : '平面视图：适合精确改地形');
   }
 
-  /**
-   * 自动存档（每 90 秒一次）。**异步且不阻塞帧循环**——调用方用 `void` 甩出去。
-   *
-   * 布尔护栏 `autoSaving`：90 秒一次、压缩只要 74 ms，看起来撞不上；但**档越大越慢**，
-   * 三界并存之后整档是现在的 1.6 倍，而 localStorage 的写**不是原子的**。
-   * 护栏的成本是一个 if，不护栏的代价是同一份档被并行写两遍、可能留下半截档，
-   * 而那是**读档时才发现**的。
-   *
-   * 失败与「退回明文」都必须说出来：
-   *   · 自动存档是玩家唯一的兜底，而它失败最常见的原因正是**配额满了**——
-   *     那恰恰是压缩要解决的那个问题，所以「失败」与「压缩没生效」常常同时出现；
-   *   · 退回明文之后长卷存档从 24.6% 涨到 72.3%，不报的话玩家只会觉得「存档变大了」。
-   */
+  /** Capture one committed snapshot before asynchronous encoding or storage. */
   async autoSave() {
     if (this.autoSaving) return;
     if (this.committedAuthorityAvailable?.() === false || this.render3d?.stroke || this.pointer?.down) return;
     this.autoSaving = true;
     try {
-      // 与手动保存相同：检查点与世界序列化均发生在首个 await 之前。
-      const result = await saveToStorage(this.world, 'auto', {}, this.captureRuntime());
+      const result = await persistStorageSnapshot(this, this.world, 'auto', {});
       if (!result.ok) {
-        this.notify(`自动存档失败：${result.error}`, 8000);
+        this.notify(`自动存档失败 · ${result.error} · 可导出文件备份`, 8000);
       } else if (result.codec !== 'gzip' && !this.warnedPlainAutoSave) {
         this.warnedPlainAutoSave = true;
         this.notify(plainSaveNotice(result.fallbackReason), 8000);
@@ -1653,7 +1646,17 @@ class Sandbox {
     }
   }
 
-  refreshSlots() { return refreshSlotsPanel(this); }
+  refreshSlots() {
+    this.storageSafety?.refresh();
+    if (!this.slotStorageReady) {
+      this.slotStorageReady = prepareSlotStorage().then(() => {
+        refreshSlotsPanel(this);
+        const status = storageCapabilities();
+        if (status.error) this.notify(status.error + ' · 可导出文件备份', 8000);
+      }).catch(error => this.notify(`存档目录读取失败 · ${error.message}`, 8000));
+    }
+    return refreshSlotsPanel(this);
+  }
 
   // ── 落笔 ────────────────────────────────────────────────
   applyTool(isFirst, { point = this.hoverTile, radius = this.brushRadius, targetEntityId, targetLeylineId, plane = 'mortal' } = {}) {
@@ -2016,8 +2019,8 @@ class Sandbox {
     this.inspectPlaneSubject('mortal',{kind:'entity',entityContainer:'wanling',entityId:found.id});return true;
   }
 
-  inspectPlaneSubject(planeId, ref) {
-    return inspectPlaneSubjectPanel(this, planeId, ref);
+  inspectPlaneSubject(planeId, ref, options) {
+    return inspectPlaneSubjectPanel(this, planeId, ref, options);
   }
 
   inspectSect(id) {
@@ -2081,6 +2084,7 @@ class Sandbox {
     panel.dataset.plane = planeId;
     panel.dataset.subjectKind = picked?.kind || 'terrain';
     panel.dataset.subjectId = String(picked?.subject?.id ?? '');
+    this.observationNavigation?.showObject(planeId,{kind:'cell',x,y});
     panel.innerHTML = `<div class="inspect-head">${head}`
       + `<span class="plane-tag">${plane.label}</span>`
       + '<button class="ink-x" id="inkInspectClose">×</button></div>'
@@ -2088,7 +2092,9 @@ class Sandbox {
         ? `<div class="inspect-note">${v}</div>`
         : `<div class="inspect-row"><span>${k}</span><b>${v}</b></div>`)).join('');
     panel.classList.add('on');
-    $('inkInspectClose').addEventListener('click', () => panel.classList.remove('on'));
+    $('inkInspectClose').addEventListener('click', () => {
+      if (!this.observationNavigation?.back()) panel.classList.remove('on');
+    });
   }
 
   inspectAt(x, y) {
@@ -2299,6 +2305,7 @@ class Sandbox {
     panel.dataset.plane = 'mortal';
     panel.dataset.subjectKind = 'terrain';
     panel.dataset.subjectId = '';
+    this.observationNavigation?.showObject('mortal',{kind:'cell',x,y});
     panel.innerHTML = `<div class="inspect-head">格 (${x}, ${y})`
       + '<span class="plane-tag">凡间</span>'
       + '<button class="ink-x" id="inkInspectClose">×</button></div>'
@@ -2310,7 +2317,9 @@ class Sandbox {
         : `<div class="inspect-row"><span>${k}</span><b>${v}</b></div>`)).join('')
       + bioBtn;
     panel.classList.add('on');
-    $('inkInspectClose').addEventListener('click', () => panel.classList.remove('on'));
+    $('inkInspectClose').addEventListener('click', () => {
+      if (!this.observationNavigation?.back()) panel.classList.remove('on');
+    });
     if (strongest) {
       $('inkInspectBio').addEventListener('click', () => this.showPersonCard(strongest.id));
     }
@@ -2734,6 +2743,7 @@ class Sandbox {
     this.wanlingSelection?.refresh();
     refreshLiveInspection(this, $('inkInspect'));
     this.v02?.update();
+    this.observationNavigation?.refreshRealmStats();
     syncMapProgress(this);
     this.g1.refresh();
     this.combatObservation?.refresh();
@@ -2977,7 +2987,12 @@ class Sandbox {
   setNecroSort(sort) { return setNecroSortPanel(this, sort); }
 
   /** 点开一条名录：把那个人的完整传记正文摊出来 */
-  showDeadBiography(id) { return showDeadBiographyPanel(this, id); }
+  showDeadBiography(id) {
+    const key = 'mortal:' + id;
+    const person = this.g1?.resolve(key);
+    if (person?.status === 'dead' || person?.status === 'ascended') return this.g1.open(key);
+    return showDeadBiographyPanel(this,id);
+  }
 
   hideDeadBiography() { return hideDeadBiographyPanel(this); }
 

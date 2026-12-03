@@ -10,16 +10,38 @@ let observer=null;
 // Test/profile-only observer. It must be a pure read; disabled in production.
 export function observeEffects(callback=null){observer=callback;}
 export function measureEffects(enabled=true){metrics=enabled?{calls:0,staticMs:0,dynamicMs:0,cacheHits:0,cacheMisses:0}:null;return metrics;}
+const effectAxis = key => key === 'detect_radius' ? 'detectRadius' : key === 'healing_received' ? 'healingReceived' : key;
+function perceptionTerms(effects) {
+  return Object.entries(effects || {}).filter(([key,value]) => Number.isFinite(value)
+    && (key === 'perception' || effectAxis(key) === 'detectRadius'));
+}
 function definition(id){
  let d=compiled.get(id);if(d){if(metrics)metrics.cacheHits++;return d;}
  const row=getCatalogEntry(id),allowed=!["trait","persistent","state","bond"].includes(row?.category);
- d={effects:allowed?row?.effects:null,conditional:allowed?row?.conditionalEffects||[]:[]};compiled.set(id,d);if(metrics)metrics.cacheMisses++;return d;
+ const effects=allowed?row?.effects:null,conditional=allowed?row?.conditionalEffects||[]:[];
+ const perception=perceptionTerms(effects);
+ const perceptionConditional=conditional.map(row=>({condition:row.condition,terms:perceptionTerms(row.effects)}))
+   .filter(row=>row.terms.length);
+ d={effects,conditional,perception,perceptionConditional};compiled.set(id,d);if(metrics)metrics.cacheMisses++;return d;
+}
+function activeEntries(p, day) {
+  return [p.physique,p.hexagram,p.daoSeed,...p.bloodlines.filter(x=>!x.latent),...p.traits,...p.states,...p.personality]
+    .filter(e=>e&&!e.dormant&&((e.expiresDay??e.untilDay)==null||(e.expiresDay??e.untilDay)>day));
+}
+function clampEffect(key, value) {
+  const additive = ['breakthrough','action','retreat','escape'].includes(key), radius = key === 'detectRadius';
+  return Math.max(radius ? -10 : additive ? -.5 : .1, Math.min(radius ? 10 : additive ? .5 : 3, value));
+}
+function countRead(world, entity, source) {
+  countWorkMetric(world,'effects.calls');
+  countWorkMetric(world,`effects.source.${source}`);
+  if (entity) recordWorkActor(world,entity);
 }
 // Cache only immutable catalog compilation. Entity health, expiry, relations,
 // payment, targets and even in-place profile edits are evaluated on every call.
 export function readEffects(entity,context={},source='other') {
  const world=context?.world,measuring=workMetricsEnabled(world);
- if(measuring){countWorkMetric(world,'effects.calls');countWorkMetric(world,`effects.source.${source}`);if(entity)recordWorkActor(world,entity);}
+ if(measuring)countRead(world,entity,source);
  if(metrics){metrics.sources ||= {};metrics.sources[source]=(metrics.sources[source]||0)+1;}
  const out={...EFFECT_DEFAULTS};if(!entity?.wanxiang)return out;
  if(measuring)countWorkMetric(world,'effects.alloc.result');
@@ -27,12 +49,12 @@ export function readEffects(entity,context={},source='other') {
  const p=entity.wanxiang, day=context.day??context.world?.day??0;
  out.hp+=(effectiveAttribute(entity,'bone')-50)/500;out.learning+=(effectiveAttribute(entity,'comprehension')-50)/500;out.perception+=(effectiveAttribute(entity,'perception')-50)/500;
  let staticPhase=measuring?startWorkMetric(world):null;
- const entries=[p.physique,p.hexagram,p.daoSeed,...p.bloodlines.filter(x=>!x.latent),...p.traits,...p.states,...p.personality].filter(e=>e&&!e.dormant&&((e.expiresDay??e.untilDay)==null||(e.expiresDay??e.untilDay)>day));
+ const entries=activeEntries(p,day);
  if(measuring){endWorkMetric(world,'effects.entries',staticPhase);countWorkMetric(world,'effects.alloc.entryArrays',3);staticPhase=startWorkMetric(world);}
  const definitions=entries.map(e=>definition(e.id)),needed=new Set();
  for(const d of definitions)for(const row of d.conditional)needed.add(row.condition);
  if(measuring){endWorkMetric(world,'effects.definitions',staticPhase);staticPhase=startWorkMetric(world);}
- function apply(e){for(const [k,v] of Object.entries(e||{}))if(Number.isFinite(v)){const axis=({detect_radius:'detectRadius',healing_received:'healingReceived'})[k]||k;if(axis in out)out[axis]+=v;}}
+ function apply(e){for(const [k,v] of Object.entries(e||{}))if(Number.isFinite(v)){const axis=effectAxis(k);if(axis in out)out[axis]+=v;}}
  for(const d of definitions)apply(d.effects);
  for(const b of p.bloodlines)if(!b.latent&&!b.dormant&&b.id==='true_dragon')out.combat+=.12*(.2+.1*(b.grade-1))*b.purity/100;
  if(measuring)endWorkMetric(world,'effects.staticApply',staticPhase);
@@ -41,8 +63,47 @@ export function readEffects(entity,context={},source='other') {
  const t=measuring?startWorkMetric(world):null;
  const experience=experienceEffects(entity,day,context.world);if(measuring)endWorkMetric(world,'effects.experience',t);apply({...experience,combat:experience.power,action:experience.risk});
  const clampStart=measuring?startWorkMetric(world):null;
- for(const key of Object.keys(out)){const additive=['breakthrough','action','retreat','escape'].includes(key),radius=key==='detectRadius';out[key]=Math.max(radius?-10:additive?-.5:.1,Math.min(radius?10:additive?.5:3,out[key]));}
+ for(const key of Object.keys(out))out[key]=clampEffect(key,out[key]);
  if(measuring)endWorkMetric(world,'effects.clamp',clampStart);
  if(metrics)metrics.dynamicMs+=performance.now()-dynamicStart;
  if(observer)observer(entity,context,source,out);return out;
+}
+
+/** The two axes consumed by Life.findEnemy. Only catalog projections are cached. */
+export function readPerception(entity, context = {}) {
+  // Existing diagnostic subscribers receive the complete effect map.
+  if (observer || metrics) {
+    const {perception,detectRadius} = readEffects(entity,context,'perception');
+    return {perception,detectRadius};
+  }
+  const world=context.world, measuring=workMetricsEnabled(world);
+  if (measuring) countRead(world,entity,'perception');
+  const out={perception:EFFECT_DEFAULTS.perception,detectRadius:EFFECT_DEFAULTS.detectRadius};
+  const profile=entity?.wanxiang;
+  if (!profile) return out;
+  if (measuring) countWorkMetric(world,'effects.alloc.result');
+  out.perception+=(effectiveAttribute(entity,'perception')-50)/500;
+  const day=context.day??world?.day??0;
+  const entries=activeEntries(profile,day);
+  if (measuring) countWorkMetric(world,'effects.alloc.entryArrays',3);
+  let needed, conditional;
+  for (const entry of entries) {
+    const row=definition(entry.id);
+    for (const [key,value] of row.perception) out[effectAxis(key)]+=value;
+    for (const rule of row.perceptionConditional) {
+      (needed ||= new Set()).add(rule.condition);
+      (conditional ||= []).push(rule);
+    }
+  }
+  if (needed) {
+    const conditions=deriveConditions(entity,{...context,needed});
+    for (const rule of conditional) {
+      if (conditions[rule.condition] !== true) continue;
+      for (const [key,value] of rule.terms) out[effectAxis(key)]+=value;
+    }
+  }
+  for (const [key,value] of perceptionTerms(experienceEffects(entity,day,world))) out[effectAxis(key)]+=value;
+  out.perception=clampEffect('perception',out.perception);
+  out.detectRadius=clampEffect('detectRadius',out.detectRadius);
+  return out;
 }

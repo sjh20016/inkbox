@@ -106,6 +106,13 @@ export function bindPlayerExperienceNav(doc = document, win = window) {
   listen(win, 'keydown', event => {
     // An open book/help/viewer owns keyboard focus above the underlying drawer.
     if (blockingInputLayer(doc)) return;
+    if (event.key === 'Escape' && !win.inkbox?.qol?.confirmOpen?.() && !win.inkbox?.selectPath
+      && !win.inkbox?.pointer?.down && (openSide === 'right' || !atMost(1080))
+      && win.inkbox?.observationNavigation?.back()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (!openSide) return;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -115,16 +122,35 @@ export function bindPlayerExperienceNav(doc = document, win = window) {
     }
     if (event.key !== 'Tab') return;
     const rail = openSide === 'right' ? right : left;
-    const focusable = Array.from(rail.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex="0"]'))
-      .filter(el => el.getClientRects().length > 0 && !el.closest('.sec-body.collapsed'));
+    const tablist = openSide === 'right' ? $('r1VolumeTabs') : null;
+    const focusable = [...rail.querySelectorAll('button:not([disabled]), summary, [href], input:not([disabled]), select:not([disabled]), [tabindex="0"]'),
+      ...(tablist?.querySelectorAll('[aria-selected="true"]') || [])]
+      .filter(el => (el.tabIndex == null || el.tabIndex >= 0) && el.getClientRects().length > 0 && !el.closest('.sec-body.collapsed'));
     if (!focusable.length) return;
     const first = focusable[0], last = focusable[focusable.length - 1];
-    if (event.shiftKey && (doc.activeElement === first || !rail.contains(doc.activeElement))) {
+    const outside = !rail.contains(doc.activeElement) && !tablist?.contains(doc.activeElement);
+    if (event.shiftKey && (doc.activeElement === first || outside)) {
       event.preventDefault(); last.focus();
-    } else if (!event.shiftKey && (doc.activeElement === last || !rail.contains(doc.activeElement))) {
+    } else if (!event.shiftKey && (doc.activeElement === last || outside)) {
       event.preventDefault(); first.focus();
     }
   }, true);
+  let rightGesture = null;
+  listen(win, 'pointerdown', event => {
+    rightGesture = event.button === 2 && event.target.closest?.('.stage canvas')
+      ? {id:event.pointerId,x:event.clientX,y:event.clientY,dragged:false} : null;
+  },true);
+  listen(win, 'pointermove', event => {
+    const p = rightGesture;
+    if (p?.id === event.pointerId && Math.hypot(event.clientX-p.x,event.clientY-p.y) >= 5) p.dragged=true;
+  },true);
+  listen(win, 'pointerup', event => {
+    const p = rightGesture;
+    rightGesture = null;
+    if (p?.id === event.pointerId && event.button === 2 && !p.dragged &&
+      Math.hypot(event.clientX-p.x,event.clientY-p.y) < 5 && !blockingInputLayer(doc)) win.inkbox?.observationNavigation?.back();
+  });
+  listen(win, 'pointercancel', () => { rightGesture=null; },true);
   listen(win, 'resize', () => {
     if ((openSide === 'right' && !atMost(1080)) || (openSide === 'left' && !atMost(720))) close();
   });

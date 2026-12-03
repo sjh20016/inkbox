@@ -1,3 +1,4 @@
+import { readHeavenLawFacts } from '../../sim/heavenLaws.js';
 // Synchronous, transient facts. No simulation objects cross this boundary.
 import { beginBreakdown, endBreakdown, markBreakdown, frameBreakdownEnabled } from '../../dev/frameBreakdown.js';
 import { committedEntry, committedFrameOf } from './committedRegistry.js';
@@ -59,7 +60,7 @@ export function buildReadFrame(world, plane, { refresh = true, metadata = {}, ge
     wanling: Object.freeze({ units: Object.freeze((world.wanling?.units || []).map(u => Object.freeze(Object.fromEntries(['id','x','y','hp','state','form','mask','count'].map(k => [k, primitive(u[k])]))))) }),
     biyiPairs: Object.freeze(readBiyiPairs(world).map(pair => Object.freeze({ ...pair, partners: Object.freeze([...pair.partners]) }))),
     wraiths: Object.freeze((world.wraiths || []).map(g => Object.freeze(Object.fromEntries(['id','x','y','level','soulKind'].map(k => [k, primitive(g[k])]))))),
-    geometry, ...metadata });
+    heavenLaws: readHeavenLawFacts(world), geometry, ...metadata });
   s.frame = frame; s.revision = world.revision; s.dirty = false;
   if (frameBreakdownEnabled()) markBreakdown('readView.cache', { cacheHit: false, copiedEntities: entities.length, frameGeneration: frame.frameGeneration, plane });
   return frame;

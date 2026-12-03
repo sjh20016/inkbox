@@ -276,6 +276,10 @@ export class Camera {
 
   canAccess(x, y) { return !this.accessWorld || canAccess(committedGeometryOf(this.accessWorld) || this.accessWorld, x, y); }
 
+  accessBounds() {
+    return this.accessWorld ? accessBounds(committedGeometryOf(this.accessWorld) || this.accessWorld) : null;
+  }
+
   // A paper-white reveal edge for Canvas fallback, derived from the same access rectangle.
   clipAccess(ctx) {
     const world = committedGeometryOf(this.accessWorld) || this.accessWorld;

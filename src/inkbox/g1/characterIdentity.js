@@ -23,6 +23,8 @@ export function resolveCharacter(world, key, { token } = {}) {
   if (!sourceWorld) return {ok:false,reason:'missing-plane'};
   const live = sourceWorld.entities?.find(e => e.id === identity.id);
   if (live && token && token.entity !== live) return {ok:false,reason:'identity-reused'};
+  if (live && token?.initialStatus === 'alive' && ((live.incarnation ?? 1) !== token.incarnation
+    || (live.possessedBy?.day ?? null) !== token.identitySince)) return {ok:false,reason:'identity-reused'};
   if (live && live.hp > 0 && !live._ascended) return {ok:true,...identity,status:'alive',entity:live,sourceWorld,accessible:canAccess(world,live.x,live.y)};
   const since = token?.initialStatus === 'alive' ? token.selectedDay : -Infinity;
   function transition(entity, proof, currentWorld) {
@@ -76,7 +78,9 @@ export function resolveCharacter(world, key, { token } = {}) {
 export function createSelectionToken(world,key) {
   const r = resolveCharacter(world,key);
   if (!r.ok || !r.entity || (r.status === 'alive' && !r.accessible)) return null;
-  const token = Object.freeze({world,key,entity:r.entity,sourceWorld:planeWorld(world,r.plane),selectedDay:world.day,initialStatus:r.status,previousArrival:upperArrivalOf(world,key),previousDead:r.sourceWorld.dead?.find(e => e.id === r.id),previousGhost:netherGhostOf(world,key)});
+  const token = Object.freeze({world,key,entity:r.entity,sourceWorld:planeWorld(world,r.plane),selectedDay:world.day,initialStatus:r.status,
+    incarnation:r.entity.incarnation ?? 1,identitySince:r.entity.possessedBy?.day ?? null,
+    previousArrival:upperArrivalOf(world,key),previousDead:r.sourceWorld.dead?.find(e => e.id === r.id),previousGhost:netherGhostOf(world,key)});
   selections.add(token);
   if (r.status === 'dead' || r.fateRecord) deaths.set(token,{record:r.entity,currentWorld:r.sourceWorld});
   if (r.status === 'ascended' && r.arrival) transitions.set(token,{entity:r.entity,proof:r.arrival,currentWorld:world.upper});

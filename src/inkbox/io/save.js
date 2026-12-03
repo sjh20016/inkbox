@@ -23,6 +23,7 @@
 //   · 已知边界：旧档继续演化可能分叉，不能把人口终点差单独归因于量化。
 // 见 scripts/inkbox-save-equiv.mjs。
 
+import { initializeSlots, storageCapabilities, slotMetadata, writeSlot, readSlot, removeSlot } from './slotBackend.js';
 import { APP, NEVER_DECAY_DAY, WORLD_PRESETS } from '../core/config.js';
 import { World } from '../world/World.js';
 import { readObserveEcho, restoreObserveEcho } from '../sim/observeEcho.js';
@@ -73,7 +74,7 @@ import { restoreWraiths } from '../sim/wraiths.js';
 import {
   encodeSave, decodeSave, lastCodecUsed, lastFallbackReason, isCompressed,
 } from './codec.js';
-import { normalizeRuntimeState } from '../sim/runtimeState.js';
+import { normalizeRuntimeState, restoreRuntimeState } from '../sim/runtimeState.js';
 import { serializeWanxiang, restoreWanxiang } from '../wanxiang/saveState.js';
 import { serializeHeavenLaws, restoreHeavenLaws } from '../sim/heavenLaws.js';
 
@@ -358,8 +359,8 @@ function base64ToBytes(text) {
  *     原样写入，不依赖任何模拟子系统的内部实现。缺省则不写该键（旧形状逐字不变）。
  */
 export function serializeWorld(world, meta = {}, options = {}) {
-  const wanxiang = world.plane === 'mortal' ? serializeWanxiang(world) : undefined;
   const exact = options.exactTerrain || options.runtime?.exact === true;
+  const wanxiang = world.plane === 'mortal' ? serializeWanxiang(world, !!exact) : undefined;
   const heavenLaws = world.plane === 'mortal' ? serializeHeavenLaws(world) : null;
   const terrain = {
     height: encodeQuantized(world.height, 1),
@@ -914,11 +915,21 @@ export function deserializeWorld(data) {
   // 损坏的块不阻止读世界本体，但明确记为 corrupt——调用方必须如实告知非精确续跑。
   if (data.runtime === undefined) SAVED_RUNTIME.set(world, { status: 'absent', state: null });
   else {
-    try { SAVED_RUNTIME.set(world, { status: 'ok', state: normalizeRuntimeState(data.runtime) }); }
+    try {
+      const state = normalizeRuntimeState(data.runtime);
+      if ((!data.upper && (state.upperLife || Object.hasOwn(state.streams, 'upper')))
+        || (!data.nether && Object.hasOwn(state.streams, 'nether'))) {
+        throw new Error('存档运行状态引用了缺失的位面');
+      }
+      const mortalOnly = state.exact && !data.upper && !data.nether;
+      SAVED_RUNTIME.set(world, { status: 'ok', state, mortalOnly });
+    }
     catch (error) { SAVED_RUNTIME.set(world, { status: 'corrupt', state: null, error: String(error?.message || error) }); }
   }
   if (journal) world.journal = journal;
-  restoreWanxiang(world, data.wanxiang);
+  restoreWanxiang(world, data.wanxiang, {
+    mortal: !!t.exact, upper: !!data.upper?.terrain?.exact, nether: !!data.nether?.terrain?.exact,
+  });
   return world;
 }
 
@@ -930,6 +941,22 @@ const SAVED_RUNTIME = new WeakMap();
  */
 export function savedRuntimeOf(world) {
   return SAVED_RUNTIME.get(world) || { status: 'absent', state: null };
+}
+
+/** Restore an isolated checkpoint before attaching the presentation-side planes. */
+export function restoreImportedRuntime(saved, context) {
+  if (!saved.mortalOnly) return restoreRuntimeState(saved.state, context);
+  const {world} = context;
+  const {upper, nether} = world;
+  // These planes were generated on import and were absent from the saved authority.
+  delete world.upper;
+  delete world.nether;
+  try {
+    return restoreRuntimeState(saved.state, {...context, upperLife: null});
+  } finally {
+    world.upper = upper;
+    world.nether = nether;
+  }
 }
 
 // ── 上界（v8）──────────────────────────────────────────────
@@ -1782,32 +1809,50 @@ function restoreLegacyEntity(row, id) {
  * 而 `await` 期间帧循环还在推进世界——挪到后面会让「存档那一刻」与「被存的世界」错开，
  * 存下来的是一份缝合怪，而且不报任何错。
  */
+export function prepareSlotStorage() {
+  return initializeSlots(async encoded => {
+    const world = deserializeWorld(JSON.parse(await decodeSave(encoded)));
+    const saved = savedRuntimeOf(world);
+    if (saved.status === 'corrupt' || (saved.status === 'ok' && (!saved.state.exact
+      || saved.state.day !== world.day || !saved.state.life || !saved.state.advance || saved.state.player === null))) {
+      throw new Error('旧槽位运行状态损坏或不完整');
+    }
+  });
+}
+export { storageCapabilities };
+
 export async function saveToStorage(world, slot = 'auto', meta = {}, runtime = null) {
-  // `runtime` 必须由调用方在本函数被调用的同一同步段取得（见 serializeWorld）。
-  const payload = JSON.stringify(serializeWorld(world, meta, { runtime }));
-  const encoded = await encodeSave(payload);
-  // 紧接在 encodeSave 之后读。这两个是模块级状态、只反映**最近一次**编码，
-  // 中间只要再夹一次 encodeSave（别处也存了一次档）就会被覆盖成别人的结果。
-  const codec = lastCodecUsed();
-  // `fallbackReason` 与 `codec` 同时读、同一个理由（见上）。**它必须一起带出去**：
-  // 退回明文有两个含义完全不同的原因——`'compression-unavailable'`（本机不支持压缩）
-  // 与 `` `compress-failed: ...` ``（支持，但压缩时抛错了）。调用方只拿到
-  // `codec === 'plain'` 是分不清这两者的，于是只能把两者都说成「本机不支持压缩」
-  // ——那是**归因错误**：现象报出来了，却把玩家指向错误的方向（去查浏览器设置，
-  // 而真因是一次编码异常）。见 codec.js:242 与 :254 两个赋值点。
-  const fallbackReason = lastFallbackReason();
+  const started = performance.now();
+  let payload;
+  try { payload = JSON.stringify(serializeWorld(world, meta, { runtime })); }
+  catch (error) {
+    return { ok: false, error: String(error?.message || error), errorName: error?.name,
+      backend: storageCapabilities().backend, bytes: 0, rawBytes: 0, stage: 'snapshot' };
+  }
+  const serializedAt = performance.now();
+  const savedMeta = { ...meta, seed: world.seed, day: world.day };
+  prepareSlotStorage();
+  let encoded = '';
+  let codec = 'plain';
+  let fallbackReason = null;
+  let encodedAt = serializedAt;
+  const encoding = encodeSave(payload).then(value => {
+    encoded = value;
+    encodedAt = performance.now();
+    codec = lastCodecUsed();
+    fallbackReason = lastFallbackReason();
+    return value;
+  });
   try {
-    localStorage.setItem(`${APP.saveKey}:${slot}`, encoded);
-    return { ok: true, bytes: encoded.length, rawBytes: payload.length, codec, fallbackReason };
+    // Reserve the queue before encoding completes, preserving request order.
+    await writeSlot(slot, encoding, savedMeta);
+    return { ok: true, bytes: encoded.length, rawBytes: payload.length, codec, fallbackReason,
+      backend: storageCapabilities().backend, timings: { serializeMs: serializedAt - started,
+        encodeMs: encodedAt - serializedAt, persistMs: performance.now() - encodedAt } };
   } catch (error) {
-    return {
-      ok: false,
-      error: String(error && error.message ? error.message : error),
-      bytes: encoded.length,
-      rawBytes: payload.length,
-      codec,
-      fallbackReason,
-    };
+    return { ok: false, error: String(error?.message || error), errorName: error?.name,
+      backend: storageCapabilities().backend, stage: 'storage', bytes: encoded.length,
+      rawBytes: payload.length, codec, fallbackReason };
   }
 }
 
@@ -1820,34 +1865,28 @@ export async function saveToStorage(world, slot = 'auto', meta = {}, runtime = n
  * `Unexpected token 'I'`，把「档被截断」这个真因盖掉）。
  * 老明文存档走的是同一条路：没有前缀 → 原样返回 → 逐字符不变。
  */
+let storageReadError = null;
+export function lastStorageReadError() { return storageReadError; }
+
 export async function loadFromStorage(slot = 'auto') {
-  const raw = localStorage.getItem(`${APP.saveKey}:${slot}`);
-  if (!raw) return null;
+  storageReadError = null;
   try {
+    await prepareSlotStorage();
+    const raw = await readSlot(slot);
+    if (!raw) return null;
     return deserializeWorld(JSON.parse(await decodeSave(raw)));
   } catch (error) {
+    storageReadError = String(error?.message || error);
     console.error('[inkbox] 存档损坏', error);
     return null;
   }
 }
 
-export function listSlots() {
-  const out = [];
-  for (let i = 0; i < localStorage.length; i += 1) {
-    const key = localStorage.key(i);
-    if (!key || !key.startsWith(`${APP.saveKey}:`)) continue;
-    const slot = key.slice(APP.saveKey.length + 1);
-    const raw = localStorage.getItem(key) || '';
-    // `bytes` 是**落盘**长度（压缩后）。`compressed` 让界面能区分
-    // 「这一档是压缩过的」与「这一档是老明文档 / 本机不支持压缩」——
-    // 两者体积差 3 倍，只显示一个数字的话玩家会以为存档坏了。
-    out.push({ slot, bytes: raw.length, compressed: isCompressed(raw) });
-  }
-  return out.sort((a, b) => a.slot.localeCompare(b.slot));
-}
+export function listSlots() { return slotMetadata(); }
 
 export function deleteSlot(slot) {
-  localStorage.removeItem(`${APP.saveKey}:${slot}`);
+  prepareSlotStorage();
+  return removeSlot(slot);
 }
 
 // ⚠️ **导出刻意不压缩**，与存档（saveToStorage）是两条路，别顺手统一。

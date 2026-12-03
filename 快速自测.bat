@@ -9,7 +9,7 @@ rem  Runs the core gate and the current Render3D stage gate, then prints a verdi
 where node.exe >nul 2>nul
 if errorlevel 1 goto :no_node
 
-echo Inkbox 1.0.0 self-check
+echo Inkbox self-check
 echo.
 echo [1/2] core checks  (entry / HTTP / realms / save / ecology)
 call npm.cmd run test:core

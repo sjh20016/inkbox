@@ -1,6 +1,8 @@
-# 坐天观井 · Inkbox 1.0.0
+# 坐天观井 · Inkbox V0.3《观世知命》
 
-**天道归位 V0.2 候选。** 用天眼理解灵脉、宗门和真实行程，从仙道符匣施行有期天宪，在观井手札回访和解除。人物命簿可以在图中观因缘。[玩家指南](./PLAYER_GUIDE.md) · [交付和准入状态](./docs/development/v02/V02_DELIVERY.md)
+从「天下」循近讯进入「此处」，看个人经历或宗门沿革，记挂一个对象，再随岁月推进回访。天宪落笔前显示范围、圈内生灵和关联宗门。「手札」保留历次区域观察。大世界可在存档栏直接导出精确文件。[玩家指南](./PLAYER_GUIDE.md) · [V0.3 阶段候选](./docs/development/v03/V03_DELIVERY.md)
+
+Windows 解包后双击「启动水墨沙盒.bat」，默认使用 `http://127.0.0.1:4180/inkbox.html`。Canvas 与 Three 共用同一地址下的存档，Three 可加 `?renderer=3d`。V0.2.1「归卷定基」的历史候选另见准入记录。[V0.2.1 准入记录](./docs/development/v021/V021_INTEGRATION.md) · [PR #85](https://github.com/sjh20016/inkbox/pull/85)
 
 **万象归一 V0.1 集成候选。** 在 Windows 双击「启动水墨沙盒.bat」，或运行 `npm run dev` 后打开 `http://127.0.0.1:4180/inkbox.html`。正式创世菜单提供「两宗争脉」「山河生息」「山海机缘」三个开局，直接通过图上的灵脉、机缘、人物命簿和手札继续游玩。Three 入口可加 `?renderer=3d`。新创世界默认启用已接入的万象玩法，旧卷沿原存档状态继续，实验内容需额外开启。[玩家指南](./PLAYER_GUIDE.md) · [整合交付](./docs/development/V01_UNIFICATION_DELIVERY.md)
 

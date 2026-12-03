@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { WORLD_PRESETS } from '../src/inkbox/core/config.js';
+import { createSandboxWorld } from '../src/inkbox/ui/worldCreation.js';
+import { initializePlayableScenario } from '../src/inkbox/world/playableScenarios.js';
+import { Life } from '../src/inkbox/sim/life.js';
+import { rngStream } from '../src/inkbox/core/noise.js';
+import { readWorldNews, createWorldNews } from '../src/inkbox/ui/worldNews.js';
+import { navigateDeceasedRef, navigateStoryRef } from '../src/inkbox/ui/storyNavigation.js';
+import { resolveCharacter } from '../src/inkbox/g1/characterIdentity.js';
+import { rememberDead } from '../src/inkbox/sim/necrology.js';
+const w=createSandboxWorld(WORLD_PRESETS.small,42,{progressive:false});
+const life=new Life(w,rngStream(123)); initializePlayableScenario(w,life,'two-sects');
+const news=readWorldNews(w,new Set(),12).filter(row=>row.kind==='sect');
+assert.equal(news.length,2,'two actual founding notices, one per sect');
+for(const row of news){
+ const faction=w.factions.find(f=>f.id===row.ref.id);assert(faction);
+ let picked=null;
+ const sandbox={world:w,camera:{zoom:3,focusOn(){}},inspectSect(id){picked=id;}};
+ assert(navigateStoryRef(sandbox,row.ref).ok);assert.equal(picked,faction.id);
+ assert(Number.isFinite(row.ref.id));
+}
+const actors=w.entities.slice(0,2);
+w.day=10;
+for(const actor of actors)w.milestone('同文破境','breakthrough',actor);
+assert.equal(readWorldNews(w,new Set(),12).filter(row=>row.text==='同文破境').length,2,'same-day distinct identities survive deduplication');
+w.day=20;w.record('真实择地','cultivation',actors[0],{plane:'mortal',x:4,y:6});
+assert.equal(readWorldNews(w)[0].kind,'cultivation','new facts precede old priority');
+w.record('觉醒事实','awaken',actors[1]);assert(readWorldNews(w).some(r=>r.kind==='awaken'&&r.ref.id===actors[1].id));
+w.day=30;
+const dead=actors[0];w.milestone('正式死亡','death',dead);rememberDead(w,dead,'dead');dead.hp=0;
+const deathNews=readWorldNews(w,new Set(),12).filter(row=>row.kind==='death'&&row.ref?.id===dead.id);
+assert.equal(deathNews.length,1);
+assert.deepEqual(deathNews[0].ref,{type:'deceased',plane:'mortal',id:dead.id,day:30});
+let reopened=null;
+const obituary={g1:{resolve:key=>resolveCharacter(w,key),open(key){reopened=key;return {ok:true};}}};
+assert.equal(navigateDeceasedRef(obituary,{...deathNews[0].ref,day:29}).ok,false);
+assert.equal(reopened,null);
+assert.equal(navigateDeceasedRef(obituary,deathNews[0].ref).ok,true);
+assert.equal(reopened,'mortal:'+dead.id);
+assert.deepEqual(readWorldNews(null),[]);
+const legacy={milestones:[{day:1,kind:'sect',text:'无来源创宗'}]};assert.equal(readWorldNews(legacy)[0].ref,null);
+class Element {constructor(){this.listeners={};this.innerHTML='';}setAttribute(){}addEventListener(k,f){this.listeners[k]=f;}removeEventListener(){}remove(){}}
+const doc={createElement:()=>new Element()};let inspected=0;const sb={world:w};
+const panel=createWorldNews(sb,doc,{onInspect(){inspected++;}});
+const id=readWorldNews(w)[0].id;sb.world={};
+panel.element.listeners.click({target:{closest:()=>({dataset:{newsInspect:id}})}});assert.equal(inspected,0,'old-world button cannot navigate');
+panel.dispose();
+console.log('V03 M3 news passed: natural founding, same-day identity, chronological freshness, awakening, exact obituary, zero facts, legacy lost source and stale buttons');

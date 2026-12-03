@@ -87,15 +87,15 @@
   "protectedFiles": [
     {
       "path": "src/inkbox/sim/heavenLaws.js",
-      "sha256": "1ed190e20a6a64f4d72ce722f2d65f6227380ace9183119aea9de5cf6ec08aba",
+      "sha256": "0f7973fbcfade5328ef9adb2e72f98a640bdba335a21c08fb176a3e71922d617",
       "cardId": "v02-heaven-laws",
-      "review": "Reviewed bounded law index, placement and validation. A factor read is one tile lookup."
+      "review": "Reviewed bounded law index, placement and validation. A factor read is one tile lookup. V0.2.1 independent review verified floor-cell scope, bounded committed law facts, and established interval-end precedence."
     },
     {
       "path": "src/inkbox/sim/sects.js",
-      "sha256": "fca8d6b715dc87dc9771578cd8022ef0902c84b2cf56cd83cfc32d879050bd26",
+      "sha256": "334ee7ee5a4e13e4cb15a456d6f3ef66bfc4383783534c2915610633446ee2b7",
       "cardId": "v02-heaven-laws",
-      "review": "Existing income reads one additional factor per owned leyline."
+      "review": "Existing income reads one additional factor per owned leyline. V0.3 review: only successful founding now supplies the exact faction ID and capital to the existing milestone. Sector work, income consumers, timing and RNG are unchanged."
     },
     {
       "path": "src/inkbox/sim/reincarnation.js",
@@ -117,21 +117,21 @@
     },
     {
       "path": "src/inkbox/world/World.js",
-      "sha256": "0e21a481474298e8e164db456b7eae5eaaf87b144c8f732e65a824559c5ac7cb",
+      "sha256": "fb9f429ccb4cb57ad32240ee8c969478e62759c3bf070080da0191e1b2a377f0",
       "cardId": "entity-read-lifecycle",
-      "review": "Independent shared-only E1C source review completed before pin (2026-11-11). Narrow audited synchronous Life loop; live reads, canonical keys, duplicate rejection, formal add/remove invalidation and finally cleanup. Full #66 native world/all-RNG/sourceTag/oracle/fork proof passed100/400y90d dt3 plus3d dt0.1. Arbitrary uninstrumented mutation inside an owned interval is outside the audited contract; new paths require review."
+      "review": "Independent shared-only E1C source review completed before pin (2026-11-11). Narrow audited synchronous Life loop; live reads, canonical keys, duplicate rejection, formal add/remove invalidation and finally cleanup. Full #66 native world/all-RNG/sourceTag/oracle/fork proof passed100/400y90d dt3 plus3d dt0.1. Arbitrary uninstrumented mutation inside an owned interval is outside the audited contract; new paths require review. V0.3 review: existing bounded chronicle and milestone rows now carry original actor and faction evidence from the current formal event. The narrow founding lookup runs once at recording. No new traversal per frame or RNG calls."
     },
     {
       "path": "src/inkbox/sim/entityReadView.js",
-      "sha256": "e425b641677d4a7c78ec885f23a68aed3efb2d26a2ea5aa7bf96da35a5a662a5",
+      "sha256": "1b49105c4cff207fceea8ba319e535ea482c2c403c9d4798731e18e21730b70f",
       "cardId": "entity-read-view",
-      "review": "Independent live-spatial review and final fallback follow-up completed2026-11-11 before deliberate pin. Separate 4-cell Set buckets, native ground-escape/moveTowards notifications, live hp/state/faction and ordered mentor; Life.grid unchanged. Safe coordinate fallback, complete ordered peer fallback. Full #66 natural world/all RNG/sourceTags/forks and Object.is maps passed on these bytes. Audited synchronous loop only; arbitrary uninstrumented inside-loop mutation not claimed safe."
+      "review": "Independent live-spatial review and final fallback follow-up completed2026-11-11 before deliberate pin. Separate 4-cell Set buckets, native ground-escape/moveTowards notifications, live hp/state/faction and ordered mentor; Life.grid unchanged. Safe coordinate fallback, complete ordered peer fallback. Full #66 natural world/all RNG/sourceTags/forks and Object.is maps passed on these bytes. Audited synchronous loop only; arbitrary uninstrumented inside-loop mutation not claimed safe. V0.2.1 independent review verified canonical scoped effect-source/target lookup with original scans outside the admitted interval."
     },
     {
       "path": "src/inkbox/sim/life.js",
-      "sha256": "9b57f2c379d14573e5383714097892ea7876b15206b3a7cdc8f0715d612575b3",
+      "sha256": "9fbd2a05dff5ff637241e8a3c1f70f0ccf4123f71260f67599ffb59b37593c12",
       "cardId": "life-step",
-      "review": "UNI review of native attack and nearby enemy selection: two direct relationship reads on real non-sparring hits and an identity check on tagged feud targets. See uni-blood-feud. Existing update instrumentation still applies."
+      "review": "UNI review of native attack and nearby enemy selection: two direct relationship reads on real non-sparring hits and an identity check on tagged feud targets. See uni-blood-feud. Existing update instrumentation still applies. V0.2.1 independent review verified low-frequency 26-tile choice, local-grid enemies and known near past-life friends, fixed route checks, and guarded facts. The final location review confirms that the chronicle copies the existing chosen coordinates without a new search or RNG draw. V0.3 retains grid order and compares beast range before hostility. G22 covers both directions, boundary, source death, and expiry."
     },
     {
       "path": "src/inkbox/sim/advance.js",
@@ -153,15 +153,15 @@
     },
     {
       "path": "src/inkbox/wanxiang/effects.js",
-      "sha256": "40dffe472cdd344ae64718e63a8c0496c2711b005c2612765cbe06915ffb4c54",
+      "sha256": "c8ea06eb839b68c283509c597f63881a5d318fc0f7a7a67db8ff0498e7385d4d",
       "cardId": "read-effects",
-      "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change."
+      "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change. V0.3 reuses only immutable catalog projections for the two enemy perception axes. WX-C compares all catalog perception entries against the existing full effect reader."
     },
     {
       "path": "src/inkbox/main.js",
-      "sha256": "2bfb990816a0068a747b896a9f324711f38f2fa4a4e05e2ebf03edb0286a5472",
+      "sha256": "279d90f798abef1904be4a8657479271b6dbb4c7c68f64362dd44171b6cff6b4",
       "cardId": "main-update",
-      "review": "UNI review: one click candidate per gesture, bound to its world and discarded on movement/cancel. Object powers use true IDs and skip terrain fallback. Active inspector refresh is limited to the open subject on the existing HUD cadence. Scene setup runs at genesis only."
+      "review": "UNI review: one click candidate per gesture, bound to its world and discarded on movement/cancel. Object powers use true IDs and skip terrain fallback. Active inspector refresh is limited to the open subject on the existing HUD cadence. Scene setup runs at genesis only. V0.2.1 independent review verified complete snapshots are captured before asynchronous storage and configured slot actions preserve revision checks. Slot deletion delegates to the existing rail UI module. The main.js line budget is unchanged. The v11 import distinguishes a valid mortal-only world from lost realm data; the generated realm controllers are attached normally afterwards. V0.3 review: the same synchronous committed World and runtime are captured before storage. The existing guards, main line limit and command paths remain. Observation uses the HUD cadence and the constant-size realm readout is gated by the open shelf."
     },
     {
       "path": "src/inkbox/sim/sites.js",
@@ -213,9 +213,9 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyWorld.js",
-      "sha256": "a1d44ebb8f18886cbb0290d522ebda9f0dda49ab48242a12509c2c1bc1e022c6",
+      "sha256": "677ef2b5274be7dd9c6c3c3185cfef6725a298b145213ff754ab205ab97a4a1a",
       "cardId": "story-world",
-      "review": "UNI review: only bounded retained artifact rows consume exact saved loss location. Existing explicit story query and legacy history limits apply."
+      "review": "UNI review: only bounded retained artifact rows consume exact saved loss location. Existing explicit story query and legacy history limits apply. V0.2.1 independent review verified on-demand original artifact evidence and bounded stable prior-owner and location links."
     },
     {
       "path": "src/inkbox/wanxiang/storySelection.js",
@@ -225,9 +225,9 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyReading.js",
-      "sha256": "a9753b37699960f9941d58f4e3f7518f791ae214def523ec1681360116169c9f",
+      "sha256": "a23dd14021edb1e549b76c17f446068a25dd53f4563ecedfe2ed3c8d9539f0b9",
       "cardId": "story-reading",
-      "review": "Independent E-INT story cost/purity review completed 2026-11-11 before deliberate pin. Story projection runs only on explicit reader actions; manual whole-world O(P^2 + A*P) export is admitted query-time debt, not a simulation/frame cost or performance promotion."
+      "review": "Independent E-INT story cost/purity review completed 2026-11-11 before deliberate pin. Story projection runs only on explicit reader actions; manual whole-world O(P^2 + A*P) export is admitted query-time debt, not a simulation/frame cost or performance promotion. V0.2.1 independent review verified realm-scoped original IDs, stable prior identities and activated map-location checks."
     },
     {
       "path": "src/inkbox/wanxiang/storyPeople.js",
@@ -237,15 +237,15 @@
     },
     {
       "path": "src/inkbox/wanxiang/storyFacts.js",
-      "sha256": "63c08d642380cb9b338efea1a0c15e8faf1d2e814e7251ffcb049dc13208cc84",
+      "sha256": "088569860686cf710a5ff19dad66afc5d3e4e09edae021051d5d1a4e15af7b4b",
       "cardId": "story-facts",
-      "review": "Independent E-INT story cost/purity review completed 2026-11-11 before deliberate pin. Story projection runs only on explicit reader actions; manual whole-world O(P^2 + A*P) export is admitted query-time debt, not a simulation/frame cost or performance promotion."
+      "review": "Independent E-INT story cost/purity review completed 2026-11-11 before deliberate pin. Story projection runs only on explicit reader actions; manual whole-world O(P^2 + A*P) export is admitted query-time debt, not a simulation/frame cost or performance promotion. V0.2.1 independent review verified conditional former-body proof, explicit location identities, and fail-closed artifact ownership."
     },
     {
       "path": "src/inkbox/presentation/readView/committedStore.js",
-      "sha256": "73d91acc447977091ce7a4bd9c5a098cb93c4e3fa2a4e670285b9618dc92c8b0",
+      "sha256": "b80b7649dc21cde19180cf2e083a9c4380c39aa2dc298779726397aba5744ce3",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.3 independent review covered full and partial layer order, stage and plane metadata, frozen old reads, failure closure and the unchanged dirty revision. The 512x320 production publication comparison preserved all layer bytes."
     },
     {
       "path": "src/inkbox/presentation/readView/committedRegistry.js",
@@ -267,9 +267,9 @@
     },
     {
       "path": "src/inkbox/presentation/readView/index.js",
-      "sha256": "e07beac08a5eb3ba089271e22b6bd2ae93fe6aff7ecc290842b21db6d6f8f284",
+      "sha256": "5fd13ea03596596e7e6c2ee775f34f43c6b577679fe29e23d93e0dc898458be7",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.2.1 independent review verified frozen law facts from the complete commit and no borrowed authority reference."
     },
     {
       "path": "src/inkbox/presentation/readView/query.js",
@@ -285,15 +285,15 @@
     },
     {
       "path": "src/inkbox/render/camera.js",
-      "sha256": "6070191ae343b494ada56f73564ed0b47355b6982948857191035188d99d4449",
+      "sha256": "baedbcef004e230620826715dd6b25f5128643fad2b6cf9a1b77202258e90357",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.3 review: Canvas territory reads the same committed rectangular access predicate once. Legacy custom camera predicates retain their per-tile behavior in UnitsLayer."
     },
     {
       "path": "src/inkbox/render/unitsLayer.js",
-      "sha256": "6f9be788286a5e6e1505907137d302e96a5b0269850186645b217d49ae226d9e",
+      "sha256": "604c5b7c18ead1b656f87c3e73a6b87173311138d8e023c4e18694f10b11352d",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.3 review: only the clipped traversal bounds change for the formal camera. Ordered paint operation parity was checked at restricted and open stages."
     },
     {
       "path": "src/inkbox/render3d/entities/deriveEntities.js",
@@ -309,15 +309,15 @@
     },
     {
       "path": "src/inkbox/g1/sandboxRuntime.js",
-      "sha256": "817fc558fbb195f1aafa032169cdc7542a2acfd009c5e0987b62b420036f1ec1",
+      "sha256": "1c988249feae6c99c617996c805b724fece50ff7f10de0d84ebb3e56aa18da2b",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.3 review: reuses current token and World guards, preserves existing Canvas picks, switches visible Three planes for proven focus and refuses reuse when a displayed identity changes."
     },
     {
       "path": "src/inkbox/ui/journalPanel.js",
-      "sha256": "3b0cca60ae9d183987c412463824c1f9924b1bc3857fbe39c7221bbdf6d47522",
+      "sha256": "29688f58373affe798c9908b6e853bbb5f7645295d0b26bbe1ec2982f30a1f7d",
       "cardId": "e2ra2-committed-boundary",
-      "review": "UNI review: merge two bounded receipt lists on existing open-panel cadence, read follow-up for expanded receipts, and resolve click targets by immutable references instead of a changing list offset."
+      "review": "UNI review: merge two bounded receipt lists on existing open-panel cadence, read follow-up for expanded receipts, and resolve click targets by immutable references instead of a changing list offset. V0.3 review: existing low-cadence journals use the four-volume navigation, preserve current source while reading and keep exact receipt references."
     },
     {
       "path": "src/inkbox/ui/observeEchoPanel.js",
@@ -327,21 +327,21 @@
     },
     {
       "path": "src/inkbox/ui/railPanels.js",
-      "sha256": "121496378e807bbe41a454301735353ae7092ae5524d5687188657a9a300a5c8",
+      "sha256": "0a2b59a4a1f829e40457ce8f380040c180a85f1114734786ddde6b4fadc8a6ee",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.2.1 slots use existing synchronous metadata; delete is disabled for an empty or busy slot. The delete confirmation captures the selected slot before waiting for storage and keeps the bounded metadata and existing busy state. V0.3 review: guarded watch and history links are bound to stable references with date-checked death archives. Old watch entries with later proven replacement are kept without selecting the new identity. Existing slot actions remain bounded. V0.3 afterlife link uses the same death day and existing bounded current ghost authority. It revalidates on click and does not add simulation writes."
     },
     {
       "path": "src/inkbox/ui/storyNavigation.js",
-      "sha256": "6c7d9eb59c13ab775631e89ec754ac46e04daae3547248ed8661d93801ea1c3e",
+      "sha256": "8ccb45b24d071b60f196cb99133fd2ef0937a0b9f1fc4b41dde4c8b4bbd12f48",
       "cardId": "e2ra2-committed-boundary",
-      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution."
+      "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.2.1 independent review verified source-authorized historical positions, revalidation and authorized renderer focus. V0.3 review: only explicit navigation resolves or focuses an object. Original stable references are checked at action time. The current world, access, realm and exact archive date limit available jumps."
     },
     {
       "path": "src/inkbox/wanxiang/encounters.js",
-      "sha256": "1a14c0c2cc4bb8633faf43c6ef95d3f8fbeb059ede3ce7bf00c20fd3a5bb72f9",
+      "sha256": "c3a26a15ab15c797bbd8026196659e462554ac30f86577d2f3d686115141ae68",
       "cardId": "uni-player-opportunity",
-      "review": "UNI independent review: existing admission and travel consumers with finite new stock. Player-only identity checks, arrivals and terminal facts."
+      "review": "UNI independent review: existing admission and travel consumers with finite new stock. Player-only identity checks, arrivals and terminal facts. Valid owned routes resume from their original plan day and corner. The existing 90-day and terrain triggers still decide when to replan."
     },
     {
       "path": "src/inkbox/sim/relations.js",
@@ -351,9 +351,9 @@
     },
     {
       "path": "src/inkbox/sim/artifacts.js",
-      "sha256": "05c310110830bb8614b4d9cbf4dcfb4be4673a132c7be68e2d653042d52d8daf",
+      "sha256": "ff437db8d7c86211ce92fa52bdb6a306562a27d56a63288bc3bc0331772e394b",
       "cardId": "uni-artifact-loss",
-      "review": "UNI review: a real transition out of ownership adds one bounded history row. It reuses canonical drop and avoids a new search or ownership path."
+      "review": "UNI review: a real transition out of ownership adds one bounded history row. It reuses canonical drop and avoids a new search or ownership path. V0.2.1 independent review verified a bounded original-incarnation stamp on existing forge/transfer/loss receipts."
     },
     {
       "path": "src/inkbox/sim/divine.js",
@@ -366,6 +366,42 @@
       "sha256": "ecc82579acc611982672b9a1c7f2cad1a6344dbdd7ac0be79cc42db4eac5febf",
       "cardId": "uni-object-powers",
       "review": "UNI review: validate stable ID and typed receipt, separate bounded optional legacy-compatible section, retain existing synchronous History commit."
+    },
+    {
+      "path": "src/inkbox/world/wanlingState.js",
+      "sha256": "93e3141aca0d2f06befba9d982c47e1ea3ed271f2f9586863e4833986f27350f",
+      "cardId": "v02-wanling-hostility",
+      "review": "V0.2.1 independent source review and matched native workload verified radius-first rejection and audited live source and target lookup."
+    },
+    {
+      "path": "src/inkbox/sim/settlementResilience.js",
+      "sha256": "664a882aedd1a608fafd30984ab4abee32356bfe95f5d7bc7d52cd3af137edda",
+      "cardId": "v021-sect-maintenance",
+      "review": "V0.2.1 independent source review verified the existing nonurgent two-stone repair path uses real owned-line income and actual paid-out state."
+    },
+    {
+      "path": "src/inkbox/world/transitGeography.js",
+      "sha256": "c9478680fcd6f62a4a38eccad7a0c58a2dd99982416377fd32cdd8540a406360",
+      "cardId": "v021-restored-encounter",
+      "review": "Reviewed restored-route epoch marker: O(1), one dirty batch increment, zero topology or RNG work during restoration. V0.3 reviewed the original right-left-down-up search order and reuses a fixed neighbor buffer per search. Route plans, edit epochs and water cache lifetimes are preserved."
+    },
+    {
+      "path": "src/inkbox/wanxiang/opportunityGeography.js",
+      "sha256": "0bfda14b125986ec7e18fb5c6bb55e68398fa32f57ee6a2eebcd68b41628d70a",
+      "cardId": "v021-restored-encounter",
+      "review": "Reviewed live route plans held per participating actor and captured only for the current topology epoch."
+    },
+    {
+      "path": "src/inkbox/wanxiang/saveState.js",
+      "sha256": "51021ddb054af904752b2f89e1e19a3de9e43f17d031d85fd5ff862d4c98e1b5",
+      "cardId": "v021-restored-encounter",
+      "review": "Reviewed v11 optional plan day only on open travelling participants, at most nine per realm, trusted on exact terrain and withheld from ordinary world facts."
+    },
+    {
+      "path": "src/inkbox/io/save.js",
+      "sha256": "075bf28df5f3859f490cad99a224a6cf5dec082a9a7904e3d115fc17d9fc3f04",
+      "cardId": "v021-restored-encounter",
+      "review": "Reviewed exact route metadata and historic mortal-only import with isolated G8 restoration and rejection of streams for absent realms. V0.3 review: handles pre-await serialization failure and storage rejection while retaining existing exact v11 layout and transactional backend. Failure evidence includes the phase and browser error name."
     }
   ],
   "cards": [
@@ -380,7 +416,7 @@
       "cacheInvalidation": "Revision on cast, release and expiry. Cold after restore.",
       "dataLifetime": "Versioned optional v11 block with bounded archived observations.",
       "failureAndExit": "Reject invalid commands, locked regions, duplicates and capacity overflow. Reject bad saves.",
-      "testEvidence": "test:v02, live Canvas and Three, and matched 35-year control and intervention with official import."
+      "testEvidence": "test:v02, live Canvas and Three, and matched 35-year control and intervention with official import. Current test:v021 adds committed projection, expiry, restore and floor-cell coverage."
     },
     {
       "id": "v02-past-life-reunion",
@@ -400,13 +436,13 @@
       "consumerAndFactSource": "Existing Life decisions use the same form and live calming facts.",
       "settlementObjects": "One considered creature and opponent.",
       "timePrecision": "Existing native encounter decision.",
-      "worstCaseCost": "Peaceful forms exit before querying calm. Other forms need at most one existing calming query.",
+      "worstCaseCost": "Peaceful forms exit before querying calm. Other forms need at most one existing calming query. V0.2.1 rejects out-of-field effects before live source reads. Lookup uses the existing lazy native identity index where admitted, and the original linear fallback otherwise.",
       "queryMethod": "Same form conditions and one previously evaluated result.",
       "rngContract": "Matched 400-year scenarios retained full RNG and World equality.",
       "cacheInvalidation": "No new cache.",
       "dataLifetime": "No new persistence.",
       "failureAndExit": "Legacy fallback preserved.",
-      "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair."
+      "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair. V0.2.1 100/400-year paired authority, RNG, working counts and restored equivalents plus boundary cases."
     },
     {
       "id": "uni-player-opportunity",
@@ -478,13 +514,13 @@
       "consumerAndFactSource": "Life.step/stepEntity consume existing World facts; C2 gates skill maintenance and B2 calls nearestSeekSite only in the existing planNext roll<0.42 branch.",
       "settlementObjects": "Life traverses the same entity list. Skill maintenance is eligible for level>0, existing combat, or explicit skills. Each seek query scans current world.sites once.",
       "timePrecision": "One Life.step call per existing advance; optional dt bucket records that call's dtDays; eligibility is checked at the existing per-entity point.",
-      "worstCaseCost": "Identity build O(N) and separate spatial build O(N), once each per queried native loop; exact mentor O(R), shared O(B), peer queries at most25 cells plus local candidates, dense worst case O(N). Native movement membership update uses O(1) Map/Set work. Invalid/unowned cases retain complete original scans. Build/relations/position/cell/candidate/fallback work all visible. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer.",
+      "worstCaseCost": "Identity build O(N) and separate spatial build O(N), once each per queried native loop; exact mentor O(R), shared O(B), peer queries at most25 cells plus local candidates, dense worst case O(N). Native movement membership update uses O(1) Map/Set work. Invalid/unowned cases retain complete original scans. Build/relations/position/cell/candidate/fallback work all visible. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer. V0.2.1 adds at most 26 existing local terrain samples, a radius-16 grid query for existing threats only in an affected area, and an occasional radius-8 nearby past friend query plus at most 16 route probes per eligible local target.",
       "queryMethod": "Current plane ID/order map and independent live 4-cell spatial Set buckets; original Life.grid unchanged. Only successful spatial query with valid ordered mentor may use unordered candidates; any failure recomputes all peer fields in original array order.",
-      "rngContract": "C2 eligibility draws no RNG. B2 keeps the old roll<0.42 branch. Previously, a nearest formation prevented seek; a nearest empty cave still allowed seek to that empty cave. B2 skips both and may choose a farther viable target or fall through, changing destination and potentially later Life.rng trajectory. Not baseline RNG-equivalent.",
+      "rngContract": "C2 eligibility draws no RNG. B2 keeps the old roll<0.42 branch. Previously, a nearest formation prevented seek; a nearest empty cave still allowed seek to that empty cave. B2 skips both and may choose a farther viable target or fall through, changing destination and potentially later Life.rng trajectory. Not baseline RNG-equivalent. Law scoring draws no RNG and keeps the existing local candidate draw order. A successful optional past friend plan replaces the idle fallback, which can change later RNG trajectories.",
       "cacheInvalidation": "No effect-result cache. Current facts are evaluated at every original call; derived identity/local view follows its reviewed loop lifetime and movement/structural invalidation contract.",
       "dataLifetime": "No new search save fields. C2 may omit default empty skills/combat for unqualified profiles; B2 stores its chosen destination through existing plan state.",
       "failureAndExit": "Candidate is not a route reachability proof; planNext does no pathfinding. Existing stale-target/arrival behavior remains.",
-      "testEvidence": "Final45 controlled cases; complete native effect AND conditions Object.is maps, 100/400y90d dt3+3d dt0.1 all World/RNG/sourceTags/v11 forks. Test-only Proxy traces actual other-actor native movement, cell boundary/max displacement/live state, Life.grid unchanged. Far/dense fixed-work ratchet and actual fallback/unknown red paths."
+      "testEvidence": "Final45 controlled cases; complete native effect AND conditions Object.is maps, 100/400y90d dt3+3d dt0.1 all World/RNG/sourceTags/v11 forks. Test-only Proxy traces actual other-actor native movement, cell boundary/max displacement/live state, Life.grid unchanged. Far/dense fixed-work ratchet and actual fallback/unknown red paths. test:v021 checks neutral sampling, fresh rule bias, an inaccessible or replaced past friend, and actual bounded records."
     },
     {
       "id": "advance-world",
@@ -759,6 +795,32 @@
       "dataLifetime": "Only current committed front retained by store; retained old DTOs remain immutable; transient counters default off; no v11 fields.",
       "failureAndExit": "Build failure retains old front and faults; no arbitrary power rollback claimed; authoritative legacy reads/saves stop pending explicit recovery/replacement. Unconverted readers are documented.",
       "testEvidence": "test:wx-e2ra2 plus original wx-e2ra, G7, G1/S1 and full Fast/Heavy. Real natural 100/400y full World/ALL runtime/RNG proof; Edge acceptance and source hash manifests reported separately."
+    },
+    {
+      "id": "v021-sect-maintenance",
+      "consumerAndFactSource": "Existing monthly paid settlement aid compares actual current owned vein income against the budget to repair damaged member villages, and can defer just the nonurgent stone repair.",
+      "settlementObjects": "Existing strained, confirmed member villages and their active sect. The assessment only proceeds while a waning law is effective.",
+      "timePrecision": "Existing monthly aid event; annual per-village event deduplication.",
+      "worstCaseCost": "At most 32 laws per admission check. If a waning law applies, each owned-vein lookup can scan the vein list. Only reduced income can trigger a pass through village membership, O(V * K) for V current villages and K faction village IDs. No new unbounded allocation.",
+      "queryMethod": "Existing vein IDs and live settlement membership, bounded history, no new cache.",
+      "rngContract": "No draws added. Intentional spending change can affect later world evolution.",
+      "cacheInvalidation": "Live facts each due aid action.",
+      "dataLifetime": "Uses existing inventory, aid clock and capped settlement history. No new save block.",
+      "failureAndExit": "Urgent repairs retain the old path. Missing affiliation, destroyed sects, low stability, and active wars keep the old guards.",
+      "testEvidence": "test:v021 verifies actual deferral and preservation of urgent repairs. Natural-world trial reports its observed frequency."
+    },
+    {
+      "id": "v021-restored-encounter",
+      "consumerAndFactSource": "Existing encounter route follows the saved corner within a matching geography epoch and recalculates using the established conditions.",
+      "settlementObjects": "Up to three open encounters and three travelling participants each per plane.",
+      "timePrecision": "Existing movement decision; read and attach plan days only at save and load boundaries.",
+      "worstCaseCost": "No new plans, topology builds or map walks at save or restore. Existing capped route arrays are validated. The optional day adds one number for each valid route.",
+      "queryMethod": "WeakMap lookup by encounter participant and constant-time comparison with the existing geography epoch.",
+      "rngContract": "No stream changes or new draws. Exact restore keeps the original route timing.",
+      "cacheInvalidation": "The first edit invalidates restored plans even if derived connectivity is still dirty. A dirty batch continues to coalesce.",
+      "dataLifetime": "Optional plan date in v11 for exact terrain. The cache remains transient. No full route cache or geography output is serialized.",
+      "failureAndExit": "An invalid or unproven date is rejected or replanned through the previous path. Closed or missing routes are never revived.",
+      "testEvidence": "WX-B active route and restoration fixtures, T0 dirty batch coalescing, G8 mortal-only recovery and archived first-difference comparison."
     }
   ]
 }

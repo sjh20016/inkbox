@@ -1,3 +1,4 @@
+import { heavenLawFactorAt } from './heavenLaws.js';
 import { OVER, markDirty, recomputeRect, slopeAt } from '../world/terrain.js';
 import { isHabitableSettlementCenter, liveSettlementHouseType, SETTLEMENT_FLOOD_DEPTH } from '../world/settlementState.js';
 import { wanlingVillageInfluence } from '../world/wanlingInfluence.js';
@@ -75,6 +76,29 @@ export function repairSettlementHouse(world, village) {
   return false;
 }
 
+// Existing monthly maintenance compares real owned-line income with the
+// two-stone cost per damaged village. No synthetic income or population.
+export function maintenancePressure(world, sect) {
+  if (!world.heavenLaws?.entries?.some(law => law.type === 'wane'
+    && law.status === 'active' && world.day < law.endDay)) return false;
+  let basePerMonth = 0;
+  let effectivePerMonth = 0;
+  for (const id of sect.leylines || []) {
+    const line = world.leylineById(id);
+    if (!line) continue;
+    const amount = 1.6 * line.strength * 0.02 * 30;
+    basePerMonth += amount;
+    effectivePerMonth += amount * heavenLawFactorAt(world, line.x, line.y);
+  }
+  if (effectivePerMonth >= basePerMonth) return false;
+  let repairs = 0;
+  for (const village of world.villages) {
+    if (village.faction === sect.id && village.hp < 90 && sect.villages.includes(village.id)) repairs++;
+  }
+  const budget = repairs * 2;
+  return budget > effectivePerMonth && sect.resources.spiritStone < budget + 2;
+}
+
 export function aidSettlement(world, village, dtDays = 0) {
   const month = Math.floor(world.day / 30);
   const first = Math.max(
@@ -103,7 +127,17 @@ export function aidSettlement(world, village, dtDays = 0) {
       village.food = Math.min(400, village.food + 12);
       spentFood = 4;
     }
-    if (village.hp < 90 && resources.spiritStone >= 2) {
+    const conserveStone = village.hp >= 60 && village.hp < 90
+      && resources.spiritStone >= 2 && maintenancePressure(world, sect);
+    if (conserveStone) {
+      const previous = village.history?.findLast(entry => entry.type === 'maintenance-pressure');
+      if (!previous || world.day - previous.day >= 360) {
+        const text = `${sect.name}灵脉月收益不足近期修复预算，留存灵石，暂缓非危急修复`;
+        settlementHistory(world, village, 'maintenance-pressure', text, sect);
+        world.record(`${village.name}：${text}。`, 'sect');
+      }
+    }
+    if (village.hp < 90 && resources.spiritStone >= 2 && !conserveStone) {
       resources.spiritStone -= 2;
       village.hp = Math.min(100, village.hp + 7);
       repairSettlementHouse(world, village);

@@ -1,3 +1,4 @@
+import { effectSourceLookup } from '../sim/entityReadView.js';
 import { WANLING_BY_KEY } from '../core/wanlingCatalog.js';
 import { DAO_BY_KEY } from '../core/cultivation.js';
 
@@ -20,18 +21,25 @@ export function addWanlingEffect(world,effect) {
   if (s.effects.length >= WANLING_LIMITS.effects) s.effects.shift();
   s.effects.push({ ...effect }); return effect;
 }
+function effectEntity(world, id) {
+  const indexed = effectSourceLookup(world, id);
+  return indexed !== undefined ? indexed : world.entities?.find(entity => entity.id === id);
+}
 export function wanlingEffectAt(world,kind,x,y) {
   if (world?.wanling?.enabled === false) return 0;
   let value = 0;
   for (const e of world?.wanling?.effects || []) {
     if (e.kind !== kind || e.untilDay <= world.day) continue;
-    const source = e.sourceId < 0 ? wanlingById(world,e.sourceId) : world.entities?.find(p => p.id === e.sourceId);
-    if (e.sourceId && (!source || source.hp <= 0 || source._ascended)) continue;
+    // Distance is independent of source vitality. Resolve the potentially O(N)
+    // source only for a field that actually reaches this query point.
     const target = kind==='calm' && e.targetId
-      ? (e.targetId<0?wanlingById(world,e.targetId):world.entities?.find(p=>p.id===e.targetId)) : null;
+      ? (e.targetId<0?wanlingById(world,e.targetId):effectEntity(world,e.targetId)) : null;
     if(kind==='calm' && e.targetId && (!target || target.hp<=0)) continue;
     const center=target||e;
-    if (Math.hypot(x-center.x,y-center.y) <= (e.radius || 0)) value += e.value || 0;
+    if (!(Math.hypot(x-center.x,y-center.y) <= (e.radius || 0))) continue;
+    const source = e.sourceId < 0 ? wanlingById(world,e.sourceId) : effectEntity(world,e.sourceId);
+    if (e.sourceId && (!source || source.hp <= 0 || source._ascended)) continue;
+    value += e.value || 0;
   }
   return value;
 }

@@ -13,6 +13,7 @@ import { reactToTool } from '../src/inkbox/sim/busanzi.js';
 import { peekRuntimeEvents } from '../src/inkbox/core/runtimeEvents.js';
 import { rngStream } from '../src/inkbox/core/noise.js';
 import { savedRuntimeOf } from '../src/inkbox/io/save.js';
+import { persistStorageSnapshot } from '../src/inkbox/ui/v03Storage.js';
 import { getCommittedFrame, disposeCommittedWorlds, manageCommittedWorlds } from '../src/inkbox/presentation/readView/committedStore.js';
 
 const source=readFileSync(new URL('../src/inkbox/main.js',import.meta.url),'utf8');
@@ -45,9 +46,9 @@ function bindPersistence(sb,{save,load}){
   const start=source.indexOf("    $('inkBtnSave').addEventListener('click'");
   const end=source.indexOf('    // Q26：',start);
   assert(start>0&&end>start);
-  new Function('$','saveToStorage','loadFromStorage','listSlots','plainSaveTag','Life','rngStream','savedRuntimeOf',
+  new Function('$','persistStorageSnapshot','loadFromStorage','listSlots','plainSaveTag','Life','rngStream','savedRuntimeOf',
     'getCommittedFrame','disposeCommittedWorlds','manageCommittedWorlds',source.slice(start,end))
-    .call(sb,id=>element(id),save,load,()=>[],()=>'',Life,rngStream,savedRuntimeOf,
+    .call(sb,id=>element(id),(...args)=>persistStorageSnapshot(...args,save),load,()=>[],()=>'',Life,rngStream,savedRuntimeOf,
       getCommittedFrame,disposeCommittedWorlds,manageCommittedWorlds);
 }
 function bindImport(sb,importer){

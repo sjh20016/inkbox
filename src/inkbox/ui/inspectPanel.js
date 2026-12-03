@@ -1,7 +1,9 @@
 import { planeLabel } from './realmView.js';
 import { planeSubjectInspectRows, resolvePlaneSubject } from './realmInspector.js';
-import { appendObjectStoryReader, navigateStoryRef } from './storyNavigation.js';
+import { appendObjectStoryReader, navigateStoryRef, nearbyPeople } from './storyNavigation.js';
 import { settlementRuinMarkerId } from '../world/settlementIdentity.js';
+import { canAccess } from '../core/mapAccess.js';
+import { readTransitJourneys } from '../world/transitState.js';
 
 export function refreshLiveInspection(sandbox, panel) {
   const inspection = sandbox.liveInspection, world = sandbox.world;
@@ -16,11 +18,11 @@ export function refreshLiveInspection(sandbox, panel) {
         ? { kind: 'settlement', settlementId: ref.settlementId }
         : { kind: 'site', siteId: settlementRuinMarkerId(ref.settlementId) };
     }
-    sandbox.inspectPlaneSubject(inspection.planeId, ref);
+    sandbox.inspectPlaneSubject(inspection.planeId, ref, { refresh:true });
   }
 }
 
-export function inspectPlaneSubjectPanel(sandbox, planeId, ref) {
+export function inspectPlaneSubjectPanel(sandbox, planeId, ref, {refresh = false} = {}) {
   if (!['mortal', 'upper', 'nether'].includes(planeId)) return;
   ref ||= {};
   const world = planeId === 'mortal' ? sandbox.world : sandbox.world?.[planeId];
@@ -35,11 +37,15 @@ export function inspectPlaneSubjectPanel(sandbox, planeId, ref) {
   });
   const panel = document.getElementById('inkInspect');
   if (!panel) return;
+  if (!refresh) sandbox.observationNavigation?.showObject(planeId,ref);
   const settlement = ['settlement', 'settlement-ruin', 'house'].includes(picked?.kind);
+  const destinationId = picked?.kind === 'settlement' ? picked.subject.id : picked?.village?.id;
+  const cargo = destinationId && readTransitJourneys(world).filter(journey => journey.kind === 'cargo'
+    && journey.toVillageId === destinationId).sort((a,b) => b.updatedDay-a.updatedDay || b.id-a.id)[0];
   const live = settlement || ['leyline', 'site', 'rift', 'faction'].includes(picked?.kind);
   sandbox.liveInspection = live ? { world, planeId, ref: { ...ref } } : null;
   panel.classList.toggle('settlement-card', settlement);
-  const signature = live ? JSON.stringify([planeId, ref, card, settlement ? sandbox.observeEcho?.focusId() : null]) : null;
+  const signature = live ? JSON.stringify([planeId, ref, card, cargo, settlement ? sandbox.observeEcho?.focusId() : null]) : null;
   if (signature && panel.classList.contains('on') && sandbox.liveInspectionSignature === signature) return picked;
   // A low-frequency card refresh must not detach a vow button between its
   // pointerdown and click, or steal keyboard focus from the same subject.
@@ -66,6 +72,38 @@ export function inspectPlaneSubjectPanel(sandbox, planeId, ref) {
     + (card?.factionId != null ? `<button class="inspect-link" data-inspect-faction="${text(card.factionId)}">查看关联宗门</button>` : '')
     + (card?.predecessors || []).map(ruin => `<button class="inspect-link" data-inspect-ruin="${text(ruin.id)}">邻近旧址 · ${text(ruin.name)}</button>`).join('')
     + (card?.links || []).map((link, index) => `<button class="inspect-link" data-inspect-related="${index}">${text(link.text)}</button>`).join('');
+  if (cargo) {
+    const phrase = cargo.status === 'arrived' ? `已交付粮草 ${cargo.cargo.amount ?? '数量失考'}`
+      : cargo.status === 'blocked' ? '航路受阻' : ['lost','cancelled'].includes(cargo.status)
+        ? '行程中断' : `粮草在途 ${cargo.cargo.food}`;
+    panel.insertAdjacentHTML('beforeend', `<div class="inspect-section">来粮 #${cargo.id}</div><p class="inspect-history">第 ${Math.floor(cargo.updatedDay)} 日 · ${phrase}</p>`
+      + (cargo.status === 'blocked' ? '<button type="button" class="inspect-link" data-inspect-cargo>查看当前航路</button>' : ''));
+    panel.querySelector('[data-inspect-cargo]')?.addEventListener('click',() => {
+      const route=world === sandbox.world && readTransitJourneys(world).find(row => row.id===cargo.id && row.status==='blocked');
+      if (!route || !canAccess(world,route.position.x,route.position.y)) return;
+      const {x,y}=route.position;
+      if (sandbox.render3d?.active) sandbox.render3d.focusMortal(x,y,{duration:.6});
+      else sandbox.camera?.focusOn(x,y,{zoom:Math.max(sandbox.camera.zoom,6),duration:.6});
+      sandbox.inspectPlaneAt?.('mortal',x,y);
+    });
+  }
+  if (['leyline','settlement','settlement-ruin','house'].includes(picked?.kind) && planeId === 'mortal') {
+    const local=document.createElement('button');local.type='button';local.className='inspect-link';
+    local.textContent='查看近旁人物';
+    const links=document.createElement('div');
+    local.addEventListener('click',() => {
+      if (sandbox.world !== world || !local.isConnected) return;
+      const people=nearbyPeople(world,picked,Math.max(5,Math.min(14,picked.subject.radius || 8)));
+      links.replaceChildren();
+      if (!people.length) links.textContent='近旁暂未见可回访的人物。';
+      for (const {ref,name} of people) {
+        const button=document.createElement('button');button.type='button';button.className='inspect-link';button.textContent=name;
+        button.addEventListener('click',()=>{if(sandbox.world===world && button.isConnected)navigateStoryRef(sandbox,ref);});
+        links.append(button);
+      }
+    });
+    panel.append(local,links);
+  }
   panel.classList.add('on');
   if (card?.settlementId != null) sandbox.observeEcho?.appendCardActions(panel, card.settlementId);
   if (card?.settlementId != null) sandbox.journal?.appendSettlementActions(panel, card.settlementId, planeId);
@@ -77,6 +115,14 @@ export function inspectPlaneSubjectPanel(sandbox, planeId, ref) {
   });
   for (const button of panel.querySelectorAll('[data-inspect-related]')) button.addEventListener('click', () => {
     if (button.isConnected && world === (planeId === 'mortal' ? sandbox.world : sandbox.world?.[planeId])) {
+      if (picked?.kind === 'artifact' && picked.holder) {
+        const original = resolvePlaneSubject(world,planeId,ref);
+        if (original?.holder !== picked.holder) {
+          sandbox.notify?.('原物去向已有变化，已更新检视。');
+          sandbox.inspectPlaneSubject?.(planeId,ref,{refresh:true});
+          return;
+        }
+      }
       navigateStoryRef(sandbox, card.links[Number(button.dataset.inspectRelated)].ref);
     }
   });
@@ -84,6 +130,8 @@ export function inspectPlaneSubjectPanel(sandbox, planeId, ref) {
     const ruin = sandbox.world.settlementRuins?.find(item => String(item.id) === button.dataset.inspectRuin);
     if (ruin) sandbox.inspectPlaneSubject('mortal', { kind: 'site', siteId: settlementRuinMarkerId(ruin.id) });
   });
-  panel.querySelector('#inkInspectClose').addEventListener('click', () => panel.classList.remove('on'));
+  panel.querySelector('#inkInspectClose').addEventListener('click', () => {
+    if (!sandbox.observationNavigation?.back()) panel.classList.remove('on');
+  });
   return picked;
 }

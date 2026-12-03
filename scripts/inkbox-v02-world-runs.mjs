@@ -33,8 +33,7 @@ function setup(world) {
   return { world, life: new Life(world, rngStream(world.seed ^ 0xa5a5a5a5)), upperLife: new UpperLife(world.upper),
     advanceState: createAdvanceState(), playerRng: rngStream(12345) };
 }
-function create(scenario) {
-  const preset = WORLD_PRESETS.small;
+function create(scenario, preset = WORLD_PRESETS.small) {
   const world = createSandboxWorld(preset, seed, { progressive: false });
   world.upper = generateUpperWorld({ preset, seed });
   world.nether = generateNetherWorld({ preset, seed });
@@ -89,7 +88,10 @@ function saveSample(run, name) {
 
 try {
   if (mode === 'passive') {
-    const run = create('classic');
+    const key = process.env.INKBOX_V02_PASSIVE_PRESET || 'small';
+    assert(Object.hasOwn(WORLD_PRESETS, key), `unknown natural-world preset: ${key}`);
+    const run = create('classic', WORLD_PRESETS[key]);
+    report.preset = {key, width:run.world.w, height:run.world.h};
     for (let year = 0; year <= 100; year++) {
       if (year > 0) for (let day = 0; day < dayPerYear; day += dt) step(run, Math.min(dt, dayPerYear - day));
       if (year % 10 === 0) {

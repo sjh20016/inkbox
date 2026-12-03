@@ -4,12 +4,10 @@ import { legendOwnsMovement } from './legend.js';
 import { worldStream } from '../sim/worldStreams.js';
 import { activeJourneyForEntity } from '../world/transitState.js';
 import { siteHasContent, recordSiteExploration } from '../sim/sites.js';
-import { opportunityLandRoute, routeCorners } from './opportunityGeography.js';
+import { encounterPlanDay, opportunityLandRoute, rememberEncounterPlan, routeCorners } from './opportunityGeography.js';
 import { activeBlood } from './bloodPhysique.js';
-import { transitGeographyVersion } from '../world/transitGeography.js';
 import { personRef } from './storyFacts.js';
 const alive = e => e && e.hp > 0 && !e._ascended;
-const routePlans = new WeakMap();
 const available = (world, site) => site && (site.kind === 'secret' && site.playerPlanted
   ? site.explorationRemaining > 0 : siteHasContent(site, world));
 const sameParticipant = (world,p,e) => !p.actor || (e && (() => {
@@ -119,14 +117,13 @@ export function stepEncounterTravel(world, life, e, dtDays, resolve) {
     reconcile(world,s);
     return true;
   }
-  const version=transitGeographyVersion(world);
-  const prior=routePlans.get(p);
-  if (!p.corners || !prior || prior.version!==version || world.day-prior.day>=90) {
+  const planDay = encounterPlanDay(world,p);
+  if (!p.corners || planDay === null || world.day - planDay >= 90) {
     const route=opportunityLandRoute(world,e,site);
     if (!route || route.distance>96 || routeCorners(route).length>128) {
       opportunityCounter(world,'withdrawn');p.stage='withdrawn';e.tx=e.x;e.ty=e.y;reconcile(world,s);return false;
     }
-    p.corners=routeCorners(route);p.corner=0;routePlans.set(p,{version,day:world.day});
+    p.corners=routeCorners(route);p.corner=0;rememberEncounterPlan(world,p);
   }
   while (p.corner < p.corners.length-1 && Math.hypot(e.x-p.corners[p.corner].x,e.y-p.corners[p.corner].y)<0.7) p.corner++;
   const waypoint=p.corners[p.corner]||site;

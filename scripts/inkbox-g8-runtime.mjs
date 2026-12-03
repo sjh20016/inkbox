@@ -14,7 +14,7 @@ import { mortalHauntRngFor } from '../src/inkbox/sim/wraiths.js';
 import { reactToTool } from '../src/inkbox/sim/busanzi.js';
 import { captureRuntimeState, restoreRuntimeState, normalizeRuntimeState } from '../src/inkbox/sim/runtimeState.js';
 import { worldStream, captureWorldStreams, restoreWorldStreams } from '../src/inkbox/sim/worldStreams.js';
-import { serializeWorld, deserializeWorld, savedRuntimeOf, saveToStorage, loadFromStorage, importFile } from '../src/inkbox/io/save.js';
+import { serializeWorld, deserializeWorld, savedRuntimeOf, restoreImportedRuntime, saveToStorage, loadFromStorage, importFile } from '../src/inkbox/io/save.js';
 
 let checks = 0;
 const ok = (cond, msg) => { assert.ok(cond, msg); checks += 1; };
@@ -124,6 +124,28 @@ ok(A.world.upper.popLog && JSON.stringify(A.world.upper.popLog) === JSON.stringi
   && JSON.stringify(A.world.riftLog) === JSON.stringify(B.world.riftLog), 'cross-plane ledgers identical');
 
 // ── 3. 正式存读档路径 ─────────────────────────────────────────
+{
+  const mortal = createSession(generateWorld({ preset: PRESET, seed: SEED, scatter: false }));
+  mortal.playerRng();
+  mercyRngFor(mortal.world)();
+  const checkpoint = capture(mortal);
+  const payload = serializeWorld(mortal.world, {}, {runtime:checkpoint});
+  ok(!payload.upper && !payload.nether && !checkpoint.upperLife, 'standalone mortal checkpoint fixture');
+  const world = await importFile({text:async()=>JSON.stringify(payload)});
+  const saved = savedRuntimeOf(world);
+  ok(saved.status === 'ok' && saved.mortalOnly, 'historical mortal-only topology identified');
+  const generatedUpper = world.upper, generatedNether = world.nether;
+  const loaded = createSession(world);
+  loaded.upperLife = null;
+  restoreImportedRuntime(saved, loaded);
+  ok(world.upper === generatedUpper && world.nether === generatedNether, 'generated realms remain available after mortal restore');
+  eq(loaded.life.captureRuntime(), mortal.life.captureRuntime(), 'mortal controller continues precisely');
+  eq(captureWorldStreams(world), captureWorldStreams(mortal.world), 'mortal streams continue precisely');
+  eq(loaded.playerRng.getState(), mortal.playerRng.getState(), 'player random cursor continues precisely');
+  eq(loaded.advanceState, mortal.advanceState, 'advance timers continue precisely');
+  payload.runtime.streams.nether = {};
+  ok(savedRuntimeOf(deserializeWorld(payload)).status === 'corrupt', 'a checkpoint cannot restore an unsaved realm stream');
+}
 const store = new Map();
 globalThis.localStorage = { getItem: k => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k), key: i => [...store.keys()][i], get length() { return store.size; } };
 {

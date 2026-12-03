@@ -1,4 +1,4 @@
-// Formal G1 gameplay shell: real Canvas/PlanePicker input, four-tab card and commands.
+// Formal G1 gameplay shell: Canvas/PlanePicker input, biography and commands.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,13 +32,25 @@ async function startServer() {
 }
 async function clickControl(selector) {
   const point = await page(`const el=document.querySelector(${JSON.stringify(selector)});
-    if(!el||el.disabled)throw Error('Missing/enabled control '+${JSON.stringify(selector)});
+    if(!el?.getClientRects().length||el.disabled)throw Error('Unavailable control '+${JSON.stringify(selector)});
     // Scroll only the owning side rail or card page; absolute overlays must not scroll the playfield.
-    if(el.closest('.rail,.g1-character__body'))el.scrollIntoView({block:'nearest'});
+    const scroller=el.closest('.rail,.g1-mingpu__body');
+    if(scroller)el.scrollIntoView({block:'nearest'});
     await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
-    const r=el.getBoundingClientRect();
-    return {x:r.left+r.width/2,y:r.top+r.height/2};`);
+    function aim(){const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+      return {x,y,hit:el.contains(document.elementFromPoint(x,y))};}
+    const p=aim();if(!p.hit&&scroller){el.scrollIntoView({block:'center'});await new Promise(requestAnimationFrame);return aim();}
+    return p;`);
+  assert(point.hit,selector+' is reachable by pointer');
   await browser.click(point.x, point.y);
+}
+async function clickBookControl(label) {
+  const found=await page(`const target=[...document.querySelectorAll('.g1-mingpu:not([hidden]) button')].find(node=>
+    node.getClientRects().length&&node.textContent===${JSON.stringify(label)});
+    if(!target)return false;target.dataset.g1TestControl='current';return true;`);
+  assert(found,label+' is available in the active book');
+  await clickControl('[data-g1-test-control="current"]');
+  await page(`document.querySelector('[data-g1-test-control="current"]')?.removeAttribute('data-g1-test-control');return true;`);
 }
 async function screenshot(name) {
   const file = await browser.screenshot(path.join(output, name + '.png'), { timeoutMs: 30000 });
@@ -88,7 +100,7 @@ try {
   report.browser = browser.meta;
   assert(await browser.waitFor('return !!window.inkbox?.g1', { timeoutMs: 30000 }));
   await check('Canvas pointer chooses real overlapping people by ID', async () => {
-    const setup = await page(`const k=window.inkbox;k.setSpeed(0);
+    const setup = await page(`const k=window.inkbox;k.creationMenu.close();k.setSpeed(0);
       k.newWorld('small',0,{progressive:false,terrainPreset:'standard'});k.selectTool('inspect');
       // Initial scatter need not contain cultivators; use the formal spawn path for this fixture.
       let people=k.world.entities.filter(e=>e.sp==='cultivator'&&e.hp>0);
@@ -107,7 +119,7 @@ try {
       k.camera.focusOn(e.x,e.y-(k.camera.relief?h*k.camera.reliefScale:0),{zoom:20,duration:0});
       k.dirty=true;return {seed:k.world.seed,id:e.id,otherId:other.id,name:e.name};`);
     const point = await page(projectedCanvas); await browser.click(point.x, point.y);
-    const options = await page(`return [...document.querySelector('#inkG1Candidates').options].map(o=>({value:o.value,text:o.text}));`);
+    const options = await page(`return [...(document.querySelector('#inkG1Candidates')?.options || [])].map(o=>({value:o.value,text:o.text}));`);
     assert(options.some(o => o.text.includes('#' + setup.id)));
     assert(options.some(o => o.text.includes('#' + setup.otherId)));
     const chosen = options.find(o => o.text.endsWith('#' + setup.id));
@@ -119,20 +131,25 @@ try {
     assert.equal(actual.identity.id, setup.id); assert.equal(actual.key, 'mortal:' + setup.id);
     assert.equal(actual.choicesOpen, false);
     await screenshot('canvas-person');
+    await browser.key('escape');
+    assert(await page(`return document.activeElement.id==='inkG1OpenCandidate'&&document.querySelector('#inkG1Candidates').value===${JSON.stringify(chosen.value)};`));
+    await clickControl('#inkG1OpenCandidate');
     return { ...setup, options, actual };
   });
   await check('Visible edict/watch buttons modify the current World and mark unsaved state', async () => {
     await page(`window.inkbox.qol.markPersisted();return true;`);
     await clickControl('[data-g1-action="watch"]');
-    await clickControl('[data-g1-action="tab"][data-tab="fate"]');
+    await clickControl('[data-g1-action="expand"]');
+    await clickBookControl('改命');
     for (const id of ['cultivation', 'fortune', 'mind']) await clickControl('[data-g1-action="edict"][data-edict-id="' + id + '"]');
     const actual = await page(`const k=window.inkbox,e=window.__g1Entity,
-      {expToNext}=await import('./src/inkbox/core/cultivation.js');
+      {expToNext}=await import('./src/inkbox/core/cultivation.js'),
+      {buildCharacterViewModel}=await import('./src/inkbox/g1/characterRuntime.js');
       window.__g1OldButton=document.querySelector('[data-g1-action="edict"][data-edict-id="mind"]');
       return {exp:e.exp,required:expToNext(e.level),fortune:e.fortune,mind:e.mind,
         watched:k.world.watch.some(w=>w.key==='mortal:'+e.id),dirty:k.qol.isDirty(),
         ledger:k.world.chronicle.filter(r=>r.kind==='intervention').slice(-3),
-        model:k.g1.current()};`);
+        model:buildCharacterViewModel(k.world,'mortal:'+e.id)};`);
     assert.equal(actual.exp, actual.required * .25);
     assert.equal(actual.fortune, 68); assert.equal(actual.mind, 68);
     assert(actual.watched && actual.dirty); assert.equal(actual.ledger.length, 3);
@@ -142,32 +159,32 @@ try {
     return { exp:actual.exp, required:actual.required, fortune:actual.fortune, mind:actual.mind,
       watched:actual.watched, dirty:actual.dirty, ledger:actual.ledger };
   });
-  await check('Four formal tabs show real cultivation, retained history, relationships and biography', async () => {
+  await check('A single biography opens retained history, with distinct archive, practice and relationship pages', async () => {
     const initial=await page(`const k=window.inkbox;
       return {tabs:[...document.querySelectorAll('#inkPersonDetail [role="tab"]')].map(el=>el.textContent),
-        percent:document.querySelector('#inkPersonDetail [role="progressbar"]').getAttribute('aria-valuenow'),
         cardCount:document.querySelectorAll('#inkPersonDetail .g1-character').length};`);
-    assert.deepEqual(initial.tabs,['命簿','修行','改命','生平']);assert.equal(initial.cardCount,1);
-    assert.equal(Number(initial.percent),25);
-    await clickControl('[data-g1-action="tab"][data-tab="cultivation"]');
-    const cultivation=await page(`const k=window.inkbox;
+    assert.deepEqual(initial.tabs,['生平','档案','修持','因缘','改命']);assert.equal(initial.cardCount,1);
+    await clickBookControl('修持');
+    const cultivation=await page(`const k=window.inkbox,{buildCharacterViewModel}=await import('./src/inkbox/g1/characterRuntime.js');
       return {text:document.querySelector('#inkPersonDetail [role="tabpanel"]:not([hidden])').textContent,
-        rate:k.g1.current().cultivation.rateText};`);
-    assert(cultivation.text.includes(cultivation.rate));
-    await clickControl('[data-g1-action="tab"][data-tab="history"]');
+        rate:buildCharacterViewModel(k.world,k.g1.current().identity.key).cultivation.rate.toFixed(3)};`);
+    assert(cultivation.text.includes(String(Number(cultivation.rate))));
+    await clickBookControl('生平');
     const history=await page(`return document.querySelector('#inkPersonDetail [role="tabpanel"]:not([hidden])').textContent;`);
-    assert(/残卷|部分|不能视为完整/.test(history));
+    assert(/保留.*人物日志/.test(history));
     assert(history.includes('天道敕令'));
-    await clickControl('[data-g1-action="show-relations"]');
-    assert(await page(`return document.querySelector('#inkPersonDetail [data-tab="history"]').getAttribute('aria-selected') === 'true';`));
-    await page(`const k=window.inkbox;k.g1.open('mortal:'+window.__g1Entity.id);
+    await clickBookControl('因缘');
+    assert(await page(`return document.querySelector('#inkPersonDetail [role="tabpanel"]:not([hidden])').getAttribute('aria-label') === '因缘';`));
+    await page(`const k=window.inkbox;
       window.__g1Exports=[];const original=k.downloadText;
       k.downloadText=function(filename,text){window.__g1Exports.push({filename,text});return original.call(this,filename,text);};
       return true;`);
     await browser.cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.join(output,'downloads')});
-    await clickControl('[data-g1-action="export"]');
+    await clickBookControl('档案');
+    await clickBookControl('导出生平');
     const exports=await page(`return window.__g1Exports;`);assert.equal(exports.length,1);
     assert(exports[0].text.length>100);
+    await clickBookControl('返回速览');
     return { ...initial,cultivation,historyCoverage:true,relationsOpened:true,
       exportFilename:exports[0].filename,exportBytes:exports[0].text.length };
   });
@@ -208,13 +225,19 @@ try {
   });
 
   await check('Seed zero, real map-progress adapter, unsaved guard and help close/reopen', async () => {
-    await page(`const k=window.inkbox;k.qol.markPersisted();
-      document.querySelector('#inkPresetSelect').value='small';
-      document.querySelector('#inkTerrainSelect').value='mountains';
-      document.querySelector('#inkSeedInput').value='0';
-      document.querySelector('#inkProgressive').checked=true;return true;`);
-    await clickControl('#inkBtnRegen');
-    assert(await browser.waitFor('return window.inkbox.world.seed===0&&window.inkbox.world.mapProgress?.stage===0'));
+    const prepare = async () => {
+      await clickControl('#inkBtnMenu');
+      await clickControl('#inkCreationMenu [data-action="open-create"]');
+      await page(`const form=document.querySelector('#inkCreationMenu form');
+        form.querySelector('select:has(option[value="expanse"])').value='small';
+        form.querySelector('select:has(option[value="mountains"])').value='mountains';
+        form.querySelector('input[aria-label="世界种子"]').value='0';
+        form.querySelector('input[type="checkbox"]').checked=true;return true;`);
+      await clickControl('#inkCreationMenu button[type="submit"]');
+    };
+    await page(`window.inkbox.qol.markPersisted();window.__beforeProgressWorld=inkbox.world;return true;`);
+    await prepare();
+    assert(await browser.waitFor('return inkbox.world!==window.__beforeProgressWorld&&inkbox.world.seed===0&&inkbox.world.mapProgress?.stage===0'));
     const initial=await page(`const k=window.inkbox;return {seed:k.world.seed,w:k.world.w,h:k.world.h,
       terrain:k.world.generation.terrainPreset,stage:k.world.mapProgress.stage,
       creation:document.querySelector('#inkG1WorldCreationInfo').textContent,
@@ -222,13 +245,14 @@ try {
       cardClosed:k.g1.current()===null};`);
     assert.equal(initial.terrain,'mountains');assert.equal(Number(initial.percent),40);
     assert(initial.creation.includes('0')&&initial.creation.includes('200 × 128')&&initial.cardClosed);
+    await clickControl('#r1WorldSummary > summary');
     await clickControl('#inkG1WorldDetails summary');
     await clickControl('#inkG1WorldProgress button');
     const expanded=await page(`return {stage:window.inkbox.world.mapProgress.stage,
       percent:document.querySelector('#inkG1WorldProgress [role="progressbar"]').getAttribute('aria-valuenow'),
       dirty:window.inkbox.qol.isDirty()};`);
     assert.equal(expanded.stage,1);assert.equal(Number(expanded.percent),60);assert(expanded.dirty);
-    await clickControl('#inkBtnRegen');
+    await prepare();
     assert(await page(`return !document.querySelector('#inkConfirm').hidden;`));
     await clickControl('#inkConfirmCancel');
     assert.equal(await page(`return window.inkbox.world.mapProgress.stage;`),1);
@@ -248,13 +272,14 @@ try {
   url.searchParams.set('renderer', '3d'); url.searchParams.set('assets', 'on');
   await browser.cdp.send('Page.navigate', { url: url.toString() });
   assert(await browser.waitFor('return !!window.inkbox?.render3d?.active', { timeoutMs: 45000 }));
-  await page(`const k=window.inkbox;k.setSpeed(0);k.newWorld('small',0,{progressive:false,terrainPreset:'standard'});
+  await page(`const k=window.inkbox;k.creationMenu.close();k.setSpeed(0);k.newWorld('small',0,{progressive:false,terrainPreset:'standard'});
     if(!k.world.entities.some(e=>e.sp==='cultivator'&&e.hp>0)) {
       const tiles=Array.from({length:k.world.size},(_,i)=>i).filter(i=>k.world.isWalkable(i)&&!k.world.struct[i])
         .sort((a,b)=>Math.hypot(a%k.world.w-k.world.w/2,Math.floor(a/k.world.w)-k.world.h/2)
           -Math.hypot(b%k.world.w-k.world.w/2,Math.floor(b/k.world.w)-k.world.h/2));
       k.life.spawn(tiles[0]%k.world.w,Math.floor(tiles[0]/k.world.w),'cultivator',2);
     }
+    k.publishCommittedEdit();
     await k.render3d.renderer.characterLoadPromise;await k.render3d.renderer.environmentLoadPromise;
     await k.render3d.renderer.art.comparisonReady;return true;`);
   assert(await browser.waitFor('return window.inkbox.render3d.renderer.world===window.inkbox.world', { timeoutMs: 30000 }));
@@ -290,6 +315,7 @@ try {
     const id = await page(`const k=window.inkbox,w=k.world,e=w.entities.find(e=>e.id===k.g1.current().identity.id),
       {spawnNetherGhost}=await import('./src/inkbox/sim/netherLife.js'),g=spawnNetherGhost(w.nether,{kind:'ghost'});
       g.x=e.x;g.y=e.y;k.g1.close();k.selectTool('viewNether');
+      k.publishCommittedEdit();
       const x=e.x,y=e.y;k.selection={x0:x-7,y0:y-7,x1:x+7,y1:y+7,area:196,
         path:[[x-7,y-7],[x+7,y-7],[x+7,y+7],[x-7,y+7]]};
       k.render3d.renderer.focusOn(x,y,{duration:.05},'nether');
@@ -312,7 +338,7 @@ try {
     const save=await page(`const k=window.inkbox,io=await import('./src/inkbox/io/save.js');
       k.g1.open('mortal:'+k.world.entities.find(e=>e.sp==='cultivator'&&e.hp>0).id);
       window.__g1ImportWorld=k.world;window.__g1ImportButton=document.querySelector('[data-g1-action="watch"]');
-      k.qol.markPersisted();return io.serializeWorld(k.world);`);
+      k.qol.markPersisted();return io.serializeWorld(k.world,{},{runtime:k.captureRuntime()});`);
     const importFile=path.join(output,'import-fixture.json');fs.writeFileSync(importFile,JSON.stringify(save));
     const dom=await browser.cdp.send('DOM.getDocument',{depth:0});
     const input=await browser.cdp.send('DOM.querySelector',{nodeId:dom.root.nodeId,selector:'#inkImportFile'});
@@ -327,8 +353,8 @@ try {
       window.__g1ToggleKey=k.g1.current().identity.key;return true;`);
     await clickControl('#inkRender3DTools [data-action="toggle"]');
     assert(await page(`return !window.inkbox.render3d.active&&window.inkbox.g1.current().identity.key===window.__g1ToggleKey;`));
-    await clickControl('#inkRender3DTools [data-action="toggle"]');
-    assert(await page(`return window.inkbox.render3d.active&&window.inkbox.g1.current().identity.key===window.__g1ToggleKey;`));
+    await clickControl('#r1CanvasView button[title^="进入立体沙盘"]');
+    assert(await browser.waitFor(`return window.inkbox.render3d.active&&window.inkbox.g1.current().identity.key===window.__g1ToggleKey;`));
     return {...result,actualFileInput:true,rendererToggles:2};
   });
   report.runtimeErrors = browser.errors();

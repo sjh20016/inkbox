@@ -1,3 +1,4 @@
+import { TIME } from '../../../core/config.js';
 // G1-W presentation only. Never read simulation state here.
 export const G1_CHARACTER_SCHEMA = 1;
 export const CHARACTER_TABS = Object.freeze([
@@ -38,4 +39,13 @@ export function statusLabel(status) {
 export function safeStatus(status) {
   return ["alive", "dead", "ascended", "nether", "missing", "unknown"].includes(status)
     ? status : "unknown";
+}
+
+/** Readable calendar labels keep the saved fractional timestamp intact. */
+export function characterDate(day) {
+  if (!Number.isFinite(day) || day < 0) return '日期失考';
+  const elapsed = Math.floor(day);
+  const year = Math.floor(elapsed / TIME.daysPerYear) + 1;
+  const within = elapsed % TIME.daysPerYear;
+  return `第${year}年${Math.floor(within / 30) + 1}月${within % 30 + 1}日`;
 }

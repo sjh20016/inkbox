@@ -543,7 +543,12 @@ export class World {
 
   record(text, kind = 'world', actors = null, location = null) {
     const place = historyLocation(this, location);
-    this.chronicle.push({ day: this.day, year: Math.floor(this.day / 360), text, kind, ...(place || {}) });
+    const entry = { day:this.day,year:Math.floor(this.day/360),text,kind,...(place || {}) };
+    const actor = Array.isArray(actors) ? (actors.length === 1 ? actors[0] : null) : actors;
+    if (actor && ['awaken','breakthrough','death','ascend','thunder-ascend'].includes(kind) && Number.isSafeInteger(actor.id))
+      entry.ref = {kind:'person',plane:this.plane || 'mortal',id:actor.id,
+        incarnation:actor.incarnation ?? 1,identitySince:actor.possessedBy?.day ?? null};
+    this.chronicle.push(entry);
     if (this.chronicle.length > 400) this.chronicle.splice(0, this.chronicle.length - 400);
     // ── 人物个人事件流（见 sim/biography.js）────────────────
     // 同一条事，除了进世界的编年史，也记到**当事人**身上。
@@ -583,7 +588,20 @@ export class World {
   milestone(text, kind = 'world', actors = null, location = null) {
     const place = historyLocation(this, location);
     this.record(text, kind, actors, place);
-    this.milestones.push({ day: this.day, year: Math.floor(this.day / 360), text, kind, ...(place || {}) });
+    const entry = { day:this.day,year:Math.floor(this.day/360),text,kind,...(place || {}) };
+    const actor = Array.isArray(actors) ? (actors.length === 1 ? actors[0] : null) : actors;
+    if (actor && ['breakthrough','death','ascend','thunder-ascend','sect'].includes(kind)
+      && Number.isSafeInteger(actor.id) && actor.id > 0) {
+      entry.ref = {kind:'person',plane:this.plane || 'mortal',id:actor.id,
+        incarnation:actor.incarnation ?? 1,identitySince:actor.possessedBy?.day ?? null};
+    }
+    const faction = kind === 'sect' && location?.factionId && this.factions.find(f => f.id === location.factionId);
+    if (faction) { entry.actorRef = entry.ref; entry.ref = {kind:'faction',plane:this.plane || 'mortal',id:faction.id}; }
+    if (entry.ref) {
+      const recorded = this.chronicle.at(-1);
+      if (recorded) { recorded.ref = {...entry.ref}; if (entry.actorRef) recorded.actorRef = {...entry.actorRef}; }
+    }
+    this.milestones.push(entry);
     if (this.milestones.length > MILESTONE_CAP) {
       this.milestones.splice(0, this.milestones.length - MILESTONE_CAP);
     }

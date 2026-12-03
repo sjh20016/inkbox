@@ -14,6 +14,12 @@
   padding:6px; background:var(--paper); border:1px solid var(--rule);
 }
 .v02-eye-controls details button, .v02-eye-anchor { margin:2px; }
+.v02-law-feedback { position:absolute; top:100%; left:0; width:max-content; max-width:min(70vw,370px); }
+.v02-law-preview, .v02-law-receipt {
+  padding:7px 9px; background:var(--paper); border:1px solid var(--rule); box-shadow:0 2px 7px #362b1720; }
+.v02-law-preview { line-height:1.45; pointer-events:none; }
+.v02-law-preview[hidden], .v02-law-receipt[hidden] { display:none; }
+.v02-law-receipt button { margin:4px 0 0 7px; background:var(--paper-hi); color:var(--ink); border:1px solid var(--rule); }
 #inkEyeLayer { position:absolute; inset:0; height:100%; width:100%; z-index:2; pointer-events:none; }
 .r1-scroll-ui[data-r1-tool="heaven-law"] .e0-map-mark { pointer-events:none; }
 .v02-law-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:8px; row-gap:5px;

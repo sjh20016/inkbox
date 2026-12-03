@@ -1,3 +1,4 @@
+import { getCommittedFrame } from '../../presentation/readView/committedStore.js';
 import { accessBounds } from '../../core/mapAccess.js';
 import { ACTIVE } from '../../world/transitState.js';
 import { feudRecord, RELATION_LABELS } from '../../sim/relations.js';
@@ -5,7 +6,7 @@ import { pastLifeConnections } from '../../sim/reincarnation.js';
 
 export const EYE_MODES = Object.freeze({
   scenery: { name: '山河本相', legend: '' },
-  qi: { name: '灵机观照', legend: '青色越深，地气越盛。金圈为灵脉，青、朱虚线为生效天宪。' },
+  qi: { name: '灵机观照', legend: '青色越深，地气越盛。金圈为灵脉，青、朱虚线为生效天宪，标注当前有效收益系数。' },
   factions: { name: '人间势局', legend: '色印为实际占地，朱线相连为交战宗门。点记当前行程及目的地。' },
   bonds: { name: '因缘法眼', legend: '朱为仇怨，金为亲故师承，青为其他因缘。' },
 });
@@ -64,8 +65,11 @@ export function readEyeObjects(world, mode, personId) {
       const tag = marker(line.id, 'leyline', line, `灵脉 ${Math.round((line.strength || 0) * 100)}%${trend}`, '#826225');
       rings.push({ ...tag, radius: line.radius, dashed: false }); marks.push(tag);
     }
-    for (const law of world.heavenLaws?.entries || []) if (law.status === 'active' && world.day < law.endDay) {
-      const tag = marker(law.id, 'law', law, law.type === 'tide' ? '灵潮复苏' : '灵机衰世',
+    const committed = getCommittedFrame(world);
+    const laws = committed ? committed.heavenLaws : (world.heavenLaws?.entries || []);
+    const observedDay = committed?.committedDay ?? world.day;
+    for (const law of laws) if (law.status === 'active' && observedDay < law.endDay) {
+      const tag = marker(law.id, 'law', law, `${law.type === 'tide' ? '灵潮复苏' : '灵机衰世'}${Number.isFinite(law.factor) ? ' ×' + law.factor.toFixed(2) : ''}`,
         law.type === 'tide' ? '#2b7163' : '#9b3827');
       rings.push({ ...tag, radius: law.radius, dashed: true }); marks.push(tag);
     }

@@ -1,7 +1,7 @@
 // Only explicit player queries call these projections. No simulation scheduling.
 import { canAccess } from '../core/mapAccess.js';
 import { parseCharacterKey, resolveCharacter } from '../g1/characterIdentity.js';
-import { STORY_LIMITS, personRef, personIdentitySince, storyPerson, storyPlane, storyRefKey } from './storyFacts.js';
+import { STORY_LIMITS, findStoryArtifact, personRef, personIdentitySince, storyPerson, storyPlane, storyRefKey } from './storyFacts.js';
 import { selectStories } from './storySelection.js';
 import { personStoryCandidates } from './storyPeople.js';
 import { worldObjectStoryCandidates } from './storyWorld.js';
@@ -20,20 +20,18 @@ export function resolveStoryRef(world, ref) {
   }
   const w = storyPlane(world,ref.plane);
   if (!w) return { ref, available:false, label:'位面未可考', reason:'对应位面没有保留' };
-  let entity, kind = ref.kind;
+  let entity;
+  const kind = ref.kind;
+  if (kind === 'place') {
+    const {x, y} = ref;
+    const available = x >= 0 && x < w.w && y >= 0 && y < w.h && canAccess(world, x, y);
+    return {ref, x, y, available, label:ref.label || '历史位置', reason:available ? '' : '历史位置当前不可抵达'};
+  }
   if (kind === 'artifact') {
-    const found = planes.flatMap(plane => {
-      const pw = storyPlane(world,plane);
-      return [...(pw?.artifacts || []),...(pw?.entities || []).flatMap(e => e.artifacts || [])]
-        .filter(a => a && typeof a === 'object' && a.id === ref.id).map(a => ({ plane,entity:a }));
-    });
-    const unique = [...new Map(found.map(row => [row.entity,row])).values()];
-    if (unique.length !== 1) return { ref, available:false, label:'原物已不可考', reason:unique.length ? '原物归属记录不唯一' : '原物已不在现存目录，无法判定是否朽坏' };
-    if (unique[0].plane !== ref.plane) return { ref, available:false, label:'原物已跨界', reason:'原位面记录已过时；保留历史引用' };
-    entity = unique[0].entity;
-    if (entity.ownerId > 0) {
-      const holder = w.entities?.find(e => e.id === entity.ownerId && e.hp > 0 && e.artifacts?.some(a => a?.id === entity.id));
-      if (!holder) return { ref, entity, available:false, label:entity.name || '旧物', reason:'当前持有人记录无法核对' };
+    const {artifact, owner:holder, coherent, reason} = findStoryArtifact(world, ref);
+    entity = artifact;
+    if (!entity || !coherent) return {ref, available:false, label:'原物已不可考', reason:reason || '当前持有人记录无法核对'};
+    if (holder) {
       const accessible = canAccess(world,holder.x,holder.y);
       return { ref, entity, available:accessible, label:entity.name || '旧物', reason:accessible ? '' : '持有人位于未开放区域',
         currentRef:personRef(ref.plane,holder), x:holder.x, y:holder.y };
@@ -53,7 +51,7 @@ function present(world, candidates, options = {}) {
   const result = selectStories(candidates.cards || [],{day:world?.day || 0,...options});
   const cards = result.cards.map(card => ({ ...copy(card), related:(card.related || []).slice(0,STORY_LIMITS.related).map(ref => {
     const r = resolveStoryRef(world,ref);
-    return { ...copy(ref), label:r.label, available:r.available === true && ref.available !== false, reason:ref.available === false ? ref.reason || r.reason || '' : r.reason || '' };
+    return { ...copy(ref), label:ref.label || r.label, available:r.available === true && ref.available !== false, reason:ref.available === false ? ref.reason || r.reason || '' : r.reason || '' };
   }) }));
   return { cards, day:world?.day || 0, coverage:STORY_COVERAGE + (!cards.length && candidates.stats?.reason ? ` ${candidates.stats.reason}` : ''),
     stats:{ ...result.stats, facts:candidates.stats || {} } };
