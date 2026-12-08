@@ -191,7 +191,8 @@
     "profile:wanxiang:s1": "node scripts/inkbox-wx-s1-profile.mjs",
     "profile:wanxiang:s1:perf": "node --expose-gc scripts/inkbox-wx-s1-perf.mjs",
     "audit:wx-em2:data": "node scripts/inkbox-e-m2-summarize.mjs",
-    "test:v03": "node scripts/inkbox-v03-committed-geometry.mjs && node scripts/inkbox-v03-canvas.mjs && node scripts/inkbox-v03-storage.mjs && node scripts/inkbox-v03-news.mjs && node scripts/inkbox-v03-observation.mjs && node scripts/inkbox-v03-law-preview.mjs && node scripts/inkbox-v03-intervention-facts.mjs && node scripts/inkbox-v03-browser-perf.mjs --self-test=1"
+    "test:v03": "node scripts/inkbox-v03-committed-geometry.mjs && node scripts/inkbox-v03-canvas.mjs && node scripts/inkbox-v03-storage.mjs && node scripts/inkbox-v03-news.mjs && node scripts/inkbox-v03-observation.mjs && node scripts/inkbox-v03-law-preview.mjs && node scripts/inkbox-v03-intervention-facts.mjs && node scripts/inkbox-v03-browser-perf.mjs --self-test=1",
+    "test:v03:multitab": "node scripts/inkbox-v03-multitab-save.mjs"
   },
   "dependencies": {
     "three": "0.186.1"

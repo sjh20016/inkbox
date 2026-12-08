@@ -5,6 +5,7 @@ import { launch } from './cdp.mjs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { launchOwnedServer } from './inkbox-owned-server.mjs';
+const output=path.resolve(process.env.INKBOX_V021_PERSIST_DIR||'reports/local/v021');
 const server = await launchOwnedServer({root:process.cwd()});
 let browser;
 const report={};
@@ -49,16 +50,19 @@ try {
  const first=backend.writeSlot('ordered',delayed,{});
  const second=backend.writeSlot('ordered',Promise.resolve(raw),{});
  resolve(raw+' ');
- await Promise.all([first,second]);check(await backend.readSlot('ordered')===raw,'ordered completion');
+ const [older,newer]=await Promise.all([first,second]);
+ check(older.status==='superseded'&&newer===raw&&await backend.readSlot('ordered')===raw,'ordered completion');
  const pendingWrite=backend.writeSlot('ordered',Promise.resolve(raw),{});
  const deletion=save.deleteSlot('ordered');await Promise.all([pendingWrite,deletion]);check(await backend.readSlot('ordered')===null,'delete tombstone');
  const proto=IDBObjectStore.prototype, put=proto.put;
- proto.put=function(){throw new DOMException('simulated quota','QuotaExceededError')};
+ proto.put=function(...args){if(this.name==='slots')throw new DOMException('simulated quota','QuotaExceededError');return put.apply(this,args)};
  let denied;try {denied=await save.saveToStorage(original,'slot1',{},inkbox.captureRuntime());}finally{proto.put=put}
  check(!denied.ok,'failure reported');check(!!await save.loadFromStorage('slot1'),'old copy preserved');
  const get=proto.get;
- proto.get=function(){throw new Error('simulated verification failure')};
- try {denied=await save.saveToStorage(original,'slot1',{},inkbox.captureRuntime());}finally{proto.get=get}
+ const staged=new WeakSet();
+ proto.put=function(...args){if(this.name==='slots')staged.add(this.transaction);return put.apply(this,args)};
+ proto.get=function(...args){if(this.name==='slots'&&staged.has(this.transaction))throw new Error('simulated verification failure');return get.apply(this,args)};
+ try {denied=await save.saveToStorage(original,'slot1',{},inkbox.captureRuntime());}finally{proto.get=get;proto.put=put}
  check(!denied.ok,'verification failure reported');check(!!await save.loadFromStorage('slot1'),'verify abort preserves copy');
  let release;const gate=new Promise(r=>release=r);
  const blocking=backend.writeSlot('queued',gate,{});
@@ -77,7 +81,7 @@ try {
  // checkpoint is already present in localStorage and consumes its quota.
  localStorage.setItem(APP.saveKey+':race','{}');
  const racing=await import('./src/inkbox/io/slotBackend.js?migration-race-fixture');
- const connection=await new Promise((resolve,reject)=>{const q=indexedDB.open(APP.saveKey+'-worlds',1);q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
+ const connection=await new Promise((resolve,reject)=>{const q=indexedDB.open(APP.saveKey+'-worlds');q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)});
  await racing.initializeSlots(async()=>{await new Promise((resolve,reject)=>{const tx=connection.transaction('slots','readwrite');tx.objectStore('slots').put({slot:'race',deleted:true});tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error)})});
  check(!racing.slotMetadata().some(row=>row.slot==='race'),'concurrent tombstone hidden');
  check(await racing.readSlot('race')===null,'concurrent tombstone retained');connection.close();
@@ -150,7 +154,7 @@ try {
  browser=null;
  // The standard helper always creates a new temporary profile. This local copy
  // accepts only our just-closed owned profile, retaining its normal ownership checks.
- const helperPath=path.resolve('reports/local/v021/cdp-restart.mjs');
+ const helperPath=path.join(output,'cdp-restart.mjs');
  fs.mkdirSync(path.dirname(helperPath),{recursive:true});
  fs.rmSync(path.join(profile,'DevToolsActivePort'),{force:true});
  fs.writeFileSync(helperPath,fs.readFileSync('scripts/cdp.mjs','utf8').replace(
@@ -180,4 +184,4 @@ try {
  report.passed=false;
  report.error=error.stack;
  throw error;
-} finally {if(browser)await browser.close();server.child.kill();fs.mkdirSync('reports/local/v021',{recursive:true});fs.writeFileSync('reports/local/v021/persistence.json',JSON.stringify(report,null,2));}
+} finally {if(browser)await browser.close();server.child.kill();fs.mkdirSync(output,{recursive:true});fs.writeFileSync(path.join(output,'persistence.json'),JSON.stringify(report,null,2));}

@@ -167,7 +167,7 @@ import {
 // 本文件只跟这个控制器说话——不直接 import `qolState.js`，免得判定散回主程序。
 import { createQol } from './ui/qol.js';
 import { createCreationHost } from './ui/r1/creationHost.js';
-import { createStorageSafety, persistStorageSnapshot } from './ui/v03Storage.js';
+import { createStorageSafety, persistStorageSnapshot, confirmSlotOverwrite } from './ui/v03Storage.js';
 // T2：卜算子独立三维形象入口。这里只是**懒加载门面**：不 import three、不拉 GLB，
 // 玩家第一次点面板上的肖像时才动态加载（见 render3d/busanzi/BusanziViewerHost.js）。
 import { createBusanziViewerHost } from './render3d/busanzi/BusanziViewerHost.js';
@@ -1337,6 +1337,8 @@ class Sandbox {
             this.notify(msg, warn ? 8000 : 2600);
             // 存档给了玩家一份可恢复的副本 ⇒ 未保存标志清掉（Q21）。
             if (this.world === requestedWorld) this.qol.markPersisted('save', savedEditRevision);
+          } else if (result.status === 'superseded' || result.status === 'cancelled') {
+            this.notify(result.error, 4000);
           } else {
             // Q22：失败必须说人话。「浏览器空间不足」是这里最常见的一条，
             // 而 `QuotaExceededError` 的原文在各浏览器里长得都不一样（还可能是英文）。
@@ -1346,12 +1348,7 @@ class Sandbox {
           this.qol.syncUndoState();
         });
       };
-      if (listSlots().some(saved => saved.slot === slot && saved.bytes > 0)) {
-        const prior = this.qol.slotMeta()[slot];
-        const identity = prior ? `种子 ${Number.isFinite(prior.seed) ? prior.seed : '未知'} · ${Number.isFinite(prior.day) ? `仙历 ${Math.floor(prior.day / 360) + 1} 年` : '年代未知'}` : '身份详录未知的旧存档';
-        this.qol.confirm({ text: `「${this.qol.slotLabel(slot)}」已有${identity}，要用当前世界覆盖吗？`,
-          okLabel: '覆盖此槽', cancelLabel: '保留旧档', onOk: persist });
-      } else void persist();
+      void confirmSlotOverwrite(this, slot, requestedWorld, persist);
     });
     $('inkBtnLoad').addEventListener('click', () => {
       const slot = $('inkSlotSelect').value || 'auto';
@@ -1629,7 +1626,9 @@ class Sandbox {
     this.autoSaving = true;
     try {
       const result = await persistStorageSnapshot(this, this.world, 'auto', {});
-      if (!result.ok) {
+      if (result.status === 'superseded' || result.status === 'cancelled') {
+        this.notify(result.error, 4000);
+      } else if (!result.ok) {
         this.notify(`自动存档失败 · ${result.error} · 可导出文件备份`, 8000);
       } else if (result.codec !== 'gzip' && !this.warnedPlainAutoSave) {
         this.warnedPlainAutoSave = true;

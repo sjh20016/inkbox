@@ -1,9 +1,11 @@
-import { prepareSlotStorage, saveToStorage, storageCapabilities } from '../io/save.js';
+import { prepareSlotStorage, saveToStorage, storageCapabilities, beginSlotWrite, inspectSlot } from '../io/save.js';
 
 export async function persistStorageSnapshot(sandbox, world, slot, meta, write = saveToStorage) {
+  prepareSlotStorage();
+  const reservation = beginSlotWrite(slot);
   const ticket = sandbox.storageSafety?.beforeSave(world);
   let result;
-  try { result = await write(world, slot, meta, sandbox.captureRuntime()); }
+  try { result = await write(world, slot, meta, sandbox.captureRuntime(), { isCurrent: () => sandbox.world === world, reservation }); }
   catch (error) { result = { ok: false, error: String(error?.message || error), stage: 'snapshot' }; }
   sandbox.storageSafety?.reportSave(result, ticket);
   return result;
@@ -16,9 +18,10 @@ export function storageSafetyFacts({ world, capabilities, estimate, outcome } = 
   const estimateKnown = Number.isFinite(usage) && usage >= 0 && Number.isFinite(quota) && quota > 0;
   const pressure = estimateKnown && usage / quota >= 0.8;
   const risk = wide || mature || pressure || capabilities?.backend === 'localStorage' || !!capabilities?.error;
-  const failed = outcome?.ok === false;
+  const interrupted = outcome?.status === 'superseded' || outcome?.status === 'cancelled';
+  const failed = outcome?.ok === false && !interrupted;
   return {
-    status: failed ? '浏览器保存失败' : risk ? '容量风险 · 建议导出文件' : '可尝试保存',
+    status: interrupted ? outcome.error : failed ? '浏览器保存失败' : risk ? '容量风险 · 建议导出文件' : '可尝试保存',
     location: `当前站点 ${capabilities?.origin || '地址不可确定'} · ${capabilities?.backend || '正在读取存档后端'}`,
     capacity: estimateKnown
       ? `浏览器提供的是整个站点的空间估计${pressure ? '，当前用量较高' : ''}，无法保证下一次写入成功。`
@@ -89,4 +92,21 @@ export function createStorageSafety(sandbox, { mount } = {}) {
     void navigator.storage.estimate().then(value => { estimate = value; refresh(); }).catch(() => {});
   }
   return { refresh, beforeSave, reportSave };
+}
+
+// Inspect shared storage at the player's action, rather than trusting the
+// module's cache populated when this tab first opened.
+export async function confirmSlotOverwrite(sandbox, slot, world, persist) {
+  const inspected = await sandbox.qol.runOnce('inkBtnSave', async () => {
+    try { return { saved: await inspectSlot(slot) }; }
+    catch (error) { sandbox.notify(`无法确认槽位状态 · ${error.message} · 请重试或导出文件备份`, 8000); return null; }
+  });
+  if (!inspected) return;
+  if (sandbox.world !== world) { sandbox.notify('世界已切换，请重新选择存档槽。', 3000); return; }
+  const prior = inspected.saved?.meta;
+  if (inspected.saved?.bytes > 0) {
+    const identity = prior ? `种子 ${Number.isFinite(prior.seed) ? prior.seed : '未知'} · ${Number.isFinite(prior.day) ? `仙历 ${Math.floor(prior.day / 360) + 1} 年` : '年代未知'}` : '身份详录未知的旧存档';
+    sandbox.qol.confirm({ text: `「${sandbox.qol.slotLabel(slot)}」已有${identity}，要用当前世界覆盖吗？`,
+      okLabel: '覆盖此槽', cancelLabel: '保留旧档', onOk: persist });
+  } else return persist();
 }

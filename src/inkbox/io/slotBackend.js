@@ -4,7 +4,9 @@ import { APP } from '../core/config.js';
 
 let database;
 let initialization;
-let tail = Promise.resolve();
+let connectionReady;
+const reservations = new WeakMap();
+const localGenerations = new Map();
 const metadata = new Map();
 let backend = 'localStorage';
 let failure = null;
@@ -35,14 +37,23 @@ function info(row) {
     writtenAt: row.writtenAt, meta: row.meta };
 }
 
-function transact(mode, perform) {
+function abortTransaction(transaction, error) {
+  if (error) transaction.inkboxFailure = error;
+  try { transaction.abort(); }
+  catch (abortError) {
+    // A failed IndexedDB operation may have already aborted the transaction.
+    if (abortError.name !== 'InvalidStateError') throw abortError;
+  }
+}
+
+function transact(mode, perform, stores = ['slots']) {
   return new Promise((resolve, reject) => {
-    const transaction = database.transaction('slots', mode);
+    const transaction = database.transaction(stores, mode);
     let result;
     transaction.oncomplete = () => resolve(result);
-    transaction.onerror = transaction.onabort = () => reject(transaction.error || new Error('存档事务中止'));
+    transaction.onerror = transaction.onabort = () => reject(transaction.inkboxFailure || transaction.error || new Error('存档事务中止'));
     try { perform(transaction.objectStore('slots'), value => { result = value; }, transaction); }
-    catch (error) { transaction.abort(); reject(error); }
+    catch (error) { abortTransaction(transaction, error); reject(error); }
   });
 }
 
@@ -51,12 +62,6 @@ async function readRecord(slot) {
     const request = store.get(slot);
     request.onsuccess = () => done(request.result);
   });
-}
-
-function enqueue(operation) {
-  const pending = tail.then(operation);
-  tail = pending.catch(() => {});
-  return pending;
 }
 
 export function initializeSlots(validate) {
@@ -68,10 +73,13 @@ export function initializeSlots(validate) {
     for (const row of legacy) metadata.set(row.slot, info(row));
     if (typeof indexedDB === 'undefined') return;
     try {
-      database = await new Promise((resolve, reject) => {
+      connectionReady = new Promise((resolve, reject) => {
         let abandoned = false;
-        const request = indexedDB.open(`${APP.saveKey}-worlds`, 1);
-        request.onupgradeneeded = () => request.result.createObjectStore('slots', { keyPath: 'slot' });
+        const request = indexedDB.open(`${APP.saveKey}-worlds`, 2);
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains('slots')) request.result.createObjectStore('slots', { keyPath: 'slot' });
+          if (!request.result.objectStoreNames.contains('requests')) request.result.createObjectStore('requests', { keyPath: 'slot' });
+        };
         request.onsuccess = () => {
           if (abandoned) request.result.close();
           else resolve(request.result);
@@ -79,6 +87,7 @@ export function initializeSlots(validate) {
         request.onerror = () => reject(request.error);
         request.onblocked = () => { abandoned = true; reject(new Error('存档数据库升级被其他游戏窗口阻挡')); };
       });
+      database = await connectionReady;
       database.onversionchange = () => { database.close(); failure = '存档数据库版本已变化，请刷新游戏'; };
       backend = 'IndexedDB';
       const rows = await transact('readonly', (store, done) => {
@@ -136,53 +145,151 @@ export function slotMetadata() {
   catch { return [...metadata.values()]; }
 }
 
-export function writeSlot(slot, encodedPromise, meta) {
-  // Capture rejection now even while an earlier request is still pending.
-  const encoding = Promise.resolve(encodedPromise).then(value => ({ value }), error => ({ error }));
-  return enqueue(async () => {
-    const encodedResult = await encoding;
-    if ('error' in encodedResult) throw encodedResult.error;
-    const encoded = encodedResult.value;
-    await initialization;
-    if (database) {
-      if (failure?.includes('版本已变化')) throw new Error(failure);
-      const row = { slot, encoded, meta, writtenAt: Date.now(), checksum: checksum(encoded), version: 11 };
-      await transact('readwrite', (store, done, transaction) => {
-        store.put(row);
-        const request = store.get(slot);
-        request.onsuccess = () => {
-          if (request.result?.encoded !== encoded) transaction.abort();
-        };
-      });
-      metadata.set(slot, info(row));
-    } else {
-      localStorage.setItem(`${APP.saveKey}:${slot}`, encoded);
-    }
-    return encoded;
+// Registration and publication use short transactions. Encoding never holds a
+// transaction or a cross-tab lock, including while another slot is saving.
+function nextGeneration(value) {
+  const next = (value || 0) + 1;
+  if (!Number.isSafeInteger(next)) throw new Error('存档请求版本已耗尽，请导出文件备份');
+  return next;
+}
+
+function localRequest(slot, operation) {
+  const key = `${APP.saveKey}-requests:${slot}`;
+  const run = () => operation(key);
+  if (globalThis.navigator?.locks?.request) {
+    return navigator.locks.request(key, { mode: 'exclusive' }, run);
+  }
+  // Node regression checks have no tabs. Browsers must provide a shared lock.
+  if (typeof window === 'undefined') return Promise.resolve().then(run);
+  return Promise.reject(new Error('浏览器不支持跨窗口存档协调，请使用文件导出备份'));
+}
+
+function localGeneration(key) {
+  return Number(localStorage.getItem(key) || localGenerations.get(key) || 0);
+}
+
+function reserveRequest(slot) {
+  // A ready connection must enqueue the registration transaction in this call,
+  // before the caller starts synchronous work capturing its live snapshot.
+  // Legacy validation may await decoding. It must never delay registration
+  // behind a newer request in a tab whose migration has already finished.
+  if (!database && connectionReady) return connectionReady.then(() => reserveReadyRequest(slot));
+  return reserveReadyRequest(slot);
+}
+
+function reserveReadyRequest(slot) {
+  if (typeof indexedDB !== 'undefined' && !database) throw new Error(failure || '存档数据库不可用，请刷新后重试');
+  if (failure?.includes('版本已变化')) throw new Error(failure);
+  if (database) {
+    return transact('readwrite', (store, done, transaction) => {
+      const requests = transaction.objectStore('requests');
+      const request = requests.get(slot);
+      request.onsuccess = () => {
+        try {
+          const generation = nextGeneration(request.result?.generation);
+          requests.put({ slot, generation });
+          done(generation);
+        } catch (error) { abortTransaction(transaction, error); }
+      };
+    }, ['requests', 'slots']);
+  }
+  return localRequest(slot, key => {
+    const generation = nextGeneration(localGeneration(key));
+    localStorage.setItem(key, String(generation));
+    localGenerations.set(key, generation);
+    return generation;
   });
 }
 
-export function readSlot(slot) {
-  return enqueue(async () => {
-    await initialization;
-    if (database) {
-      const row = await readRecord(slot);
-      if (row?.deleted) return null;
-      if (row) {
-        if (row.checksum && checksum(row.encoded) !== row.checksum) throw new Error('存档内容校验失败');
-        return row.encoded;
-      }
-    }
-    return localStorage.getItem(`${APP.saveKey}:${slot}`);
+function publishRecord(row, generation, isCurrent) {
+  const status = () => isCurrent && !isCurrent() ? 'cancelled' : 'saved';
+  if (database) {
+    return transact('readwrite', (store, done, transaction) => {
+      const request = transaction.objectStore('requests').get(row.slot);
+      request.onsuccess = () => {
+        try {
+          if (request.result?.generation !== generation) { done('superseded'); return; }
+          const current = status();
+          if (current !== 'saved') { done(current); return; }
+          store.put(row);
+          const verification = store.get(row.slot);
+          verification.onsuccess = () => {
+            if (verification.result?.generation !== generation || verification.result?.encoded !== row.encoded
+              || !!verification.result?.deleted !== !!row.deleted) abortTransaction(transaction);
+            else done('saved');
+          };
+        } catch (error) { abortTransaction(transaction, error); }
+      };
+    }, ['slots', 'requests']);
+  }
+  return localRequest(row.slot, key => {
+    if (localGeneration(key) !== generation) return 'superseded';
+    const current = status();
+    if (current !== 'saved') return current;
+    if (row.deleted) localStorage.removeItem(`${APP.saveKey}:${row.slot}`);
+    else localStorage.setItem(`${APP.saveKey}:${row.slot}`, row.encoded);
+    return 'saved';
   });
 }
 
-export function removeSlot(slot) {
-  return enqueue(async () => {
-    await initialization;
-    if (database) {
-      await transact('readwrite', store => store.put({ slot, deleted: true, writtenAt: Date.now() }));
-      metadata.delete(slot);
-    } else localStorage.removeItem(`${APP.saveKey}:${slot}`);
-  });
+export function beginSlotWrite(slot) {
+  const token = {};
+  let request;
+  try { request = reserveRequest(slot); }
+  catch (error) { request = Promise.reject(error); }
+  // Snapshot/capture may fail synchronously before writeSlot is reached. Keep
+  // that reservation handled, and leave its generation in shared storage.
+  reservations.set(token, { slot, result: Promise.resolve(request).then(
+    value => ({ value }), error => ({ error })) });
+  return token;
+}
+
+export async function writeSlot(slot, encodedSource, meta, { isCurrent, reservation = beginSlotWrite(slot) } = {}) {
+  // Attach a handler immediately for callers that supply an already running task.
+  const encoding = typeof encodedSource === 'function' ? null
+    : Promise.resolve(encodedSource).then(value => ({ value }), error => ({ error }));
+  const registered = reservations.get(reservation);
+  if (!registered || registered.slot !== slot) throw new Error('存档请求与槽位不匹配');
+  reservations.delete(reservation);
+  const request = await registered.result;
+  if ('error' in request) throw request.error;
+  const generation = request.value;
+  const encodedResult = encoding ? await encoding : { value: await encodedSource() };
+  if ('error' in encodedResult) throw encodedResult.error;
+  const encoded = encodedResult.value;
+  const row = { slot, encoded, meta, generation, writtenAt: Date.now(), checksum: checksum(encoded), version: 11 };
+  const status = await publishRecord(row, generation, isCurrent);
+  if (status !== 'saved') return { status };
+  metadata.set(slot, info(row));
+  return encoded;
+}
+
+export async function readSlot(slot) {
+  await initialization;
+  if (database) {
+    const row = await readRecord(slot);
+    if (row?.deleted) return null;
+    if (row) {
+      if (row.checksum && checksum(row.encoded) !== row.checksum) throw new Error('存档内容校验失败');
+      return row.encoded;
+    }
+  }
+  return localStorage.getItem(`${APP.saveKey}:${slot}`);
+}
+
+export async function refreshSlotMetadata(slot) {
+  await initialization;
+  if (typeof indexedDB !== 'undefined' && !database) throw new Error(failure || '存档数据库不可用');
+  const row = database ? await readRecord(slot) : { slot, encoded: localStorage.getItem(`${APP.saveKey}:${slot}`) };
+  if (!row || row.deleted || !row.encoded) { metadata.delete(slot); return null; }
+  const current = info(row);
+  metadata.set(slot, current);
+  return current;
+}
+
+export async function removeSlot(slot) {
+  const generation = await reserveRequest(slot);
+  const status = await publishRecord({ slot, generation, deleted: true, writtenAt: Date.now() }, generation);
+  if (status === 'saved') metadata.delete(slot);
+  return { status };
 }

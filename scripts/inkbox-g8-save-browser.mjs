@@ -86,7 +86,7 @@ try {
   await check('Actual autoSave captures before async codec and guards concurrent saves', async () => {
     const result = await page(`const k=window.inkbox,io=await import('./src/inkbox/io/save.js');
       await io.prepareSlotStorage();const original=IDBObjectStore.prototype.put;
-      let writes=0;IDBObjectStore.prototype.put=function(row,...rest){if(row?.slot==='auto')writes++;return original.call(this,row,...rest);};
+      let writes=0;IDBObjectStore.prototype.put=function(row,...rest){if(this.name==='slots'&&row?.slot==='auto')writes++;return original.call(this,row,...rest);};
       try{const pending=k.autoSave();const guarded=k.autoSaving;await k.autoSave();
         k.life.rng();k.rng();k.advanceState.rift+=.25;k.world.day+=1;
         await pending;const w=await io.loadFromStorage('auto'),saved=io.savedRuntimeOf(w);
@@ -133,7 +133,7 @@ try {
   await check('Quota failure keeps previous auto-slot and reports failure', async () => {
     const result=await page(`const k=window.inkbox,slots=await import('./src/inkbox/io/slotBackend.js');
       const before=await slots.readSlot('auto'),original=IDBObjectStore.prototype.put;
-      IDBObjectStore.prototype.put=function(row,...rest){if(row?.slot==='auto')throw new DOMException('G8 quota injection','QuotaExceededError');return original.call(this,row,...rest);};
+      IDBObjectStore.prototype.put=function(row,...rest){if(this.name==='slots'&&row?.slot==='auto')throw new DOMException('G8 quota injection','QuotaExceededError');return original.call(this,row,...rest);};
       try{await k.autoSave();return {same:await slots.readSlot('auto')===before,released:!k.autoSaving,toast:k.toast};}
       finally{IDBObjectStore.prototype.put=original;}`);
     assert(result.same && result.released && /自动存档失败/.test(result.toast));return result;

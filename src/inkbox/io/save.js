@@ -23,7 +23,7 @@
 //   · 已知边界：旧档继续演化可能分叉，不能把人口终点差单独归因于量化。
 // 见 scripts/inkbox-save-equiv.mjs。
 
-import { initializeSlots, storageCapabilities, slotMetadata, writeSlot, readSlot, removeSlot } from './slotBackend.js';
+import { initializeSlots, storageCapabilities, slotMetadata, writeSlot, readSlot, removeSlot, beginSlotWrite, refreshSlotMetadata } from './slotBackend.js';
 import { APP, NEVER_DECAY_DAY, WORLD_PRESETS } from '../core/config.js';
 import { World } from '../world/World.js';
 import { readObserveEcho, restoreObserveEcho } from '../sim/observeEcho.js';
@@ -1819,10 +1819,13 @@ export function prepareSlotStorage() {
     }
   });
 }
-export { storageCapabilities };
+export { storageCapabilities, beginSlotWrite };
+export function inspectSlot(slot) { prepareSlotStorage(); return refreshSlotMetadata(slot); }
 
-export async function saveToStorage(world, slot = 'auto', meta = {}, runtime = null) {
+export async function saveToStorage(world, slot = 'auto', meta = {}, runtime = null, options = {}) {
   const started = performance.now();
+  prepareSlotStorage();
+  const reservation = options.reservation || beginSlotWrite(slot);
   let payload;
   try { payload = JSON.stringify(serializeWorld(world, meta, { runtime })); }
   catch (error) {
@@ -1836,7 +1839,7 @@ export async function saveToStorage(world, slot = 'auto', meta = {}, runtime = n
   let codec = 'plain';
   let fallbackReason = null;
   let encodedAt = serializedAt;
-  const encoding = encodeSave(payload).then(value => {
+  const encoding = () => encodeSave(payload).then(value => {
     encoded = value;
     encodedAt = performance.now();
     codec = lastCodecUsed();
@@ -1844,8 +1847,13 @@ export async function saveToStorage(world, slot = 'auto', meta = {}, runtime = n
     return value;
   });
   try {
-    // Reserve the queue before encoding completes, preserving request order.
-    await writeSlot(slot, encoding, savedMeta);
+    // Register the request in shared storage before starting compression.
+    const publication = await writeSlot(slot, encoding, savedMeta, { ...options, reservation });
+    if (publication?.status) {
+      return { ok: false, status: publication.status, superseded: publication.status === 'superseded',
+        error: publication.status === 'superseded' ? '此保存请求已被较新的请求取代' : '世界已切换，此保存请求已取消',
+        backend: storageCapabilities().backend, bytes: 0, rawBytes: payload.length, stage: 'storage' };
+    }
     return { ok: true, bytes: encoded.length, rawBytes: payload.length, codec, fallbackReason,
       backend: storageCapabilities().backend, timings: { serializeMs: serializedAt - started,
         encodeMs: encodedAt - serializedAt, persistMs: performance.now() - encodedAt } };

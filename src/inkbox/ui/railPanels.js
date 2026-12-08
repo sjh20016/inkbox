@@ -59,7 +59,7 @@ import {
 } from '../sim/busanzi.js';
 import { relationGraphSvg, RELATION_GRAPH_MAX } from '../render/relationGraph.js';
 import { spawnFocusPulse } from '../render/overlayLayer.js';
-import { deleteSlot, listSlots, prepareSlotStorage, storageCapabilities } from '../io/save.js';
+import { deleteSlot, listSlots, prepareSlotStorage, storageCapabilities, inspectSlot } from '../io/save.js';
 import { readObserveEcho } from '../sim/observeEcho.js';
 import { personRef, storyRefKey } from '../wanxiang/storyFacts.js';
 import { navigateDeceasedRef, navigateStoryRef } from './storyNavigation.js';
@@ -1323,7 +1323,8 @@ export function bindSlotDeleteControl(sb, select) {
   button.addEventListener('click', async () => {
     const slot = select.value || 'auto';
     await prepareSlotStorage();
-    if (!listSlots().some(saved => saved.slot === slot)) return;
+    try { if (!await inspectSlot(slot)) return; }
+    catch (error) { sb.notify(`无法确认槽位状态 · ${error.message}`, 8000); return; }
     const label = sb.qol.slotLabel(slot);
     const text = storageCapabilities().backend === 'IndexedDB'
       ? `删除「${label}」？如有迁移前的旧副本，将保留供回退。`
@@ -1331,9 +1332,9 @@ export function bindSlotDeleteControl(sb, select) {
     sb.qol.confirm({ text, okLabel: '删除此槽', cancelLabel: '保留存档', onOk: () => {
       void sb.qol.runOnce('inkBtnDeleteSlot', async () => {
         try {
-          await deleteSlot(slot);
+          const result = await deleteSlot(slot);
           sb.refreshSlots();
-          sb.notify('存档槽已删除');
+          sb.notify(result?.status === 'superseded' ? '删除请求已被较新的保存请求取代，已保留较新存档' : '存档槽已删除');
         } catch (error) {
           sb.notify(`删除失败 · ${error.message}`, 8000);
         }

@@ -27,6 +27,7 @@ const FILES = [
   'scripts/inkbox-v03-canvas.mjs',
   'scripts/inkbox-v03-native-pair.mjs',
   'scripts/inkbox-v03-storage.mjs',
+  'scripts/inkbox-v03-multitab-save.mjs',
   'scripts/inkbox-v03-news.mjs',
   'scripts/inkbox-v03-observation.mjs',
   'scripts/inkbox-v03-law-preview.mjs',
