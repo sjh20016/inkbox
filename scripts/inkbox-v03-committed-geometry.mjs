@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
-import {execFileSync} from 'node:child_process';
-import {writeFileSync,unlinkSync} from 'node:fs';
+import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
 import * as candidate from '../src/inkbox/presentation/readView/committedStore.js';
 import {noteTerrainCell,noteAllTerrain,TERRAIN_JOURNAL_CAPACITY} from '../src/inkbox/world/terrainChanges.js';
 import {configureFrameBreakdown,snapshotFrameBreakdown} from '../src/inkbox/dev/frameBreakdown.js';
@@ -49,9 +48,13 @@ candidate.disposeCommittedWorlds(replacement);
 
 // Compare identical producer work against the frozen pre-V0.3 implementation.
 // This measures complete publication, without running or reducing Authority.
-const baselineUrl=new URL(`../src/inkbox/presentation/readView/.v03-geometry-baseline-${process.pid}.mjs`,import.meta.url);
-const source=execFileSync('git',['show','15e33856:src/inkbox/presentation/readView/committedStore.js'],{encoding:'utf8',maxBuffer:1024*1024});
-writeFileSync(baselineUrl,source);
+const fixtureDir=new URL('../tests/fixtures/v03/',import.meta.url);
+const provenance=JSON.parse(readFileSync(new URL('geometry-baseline.json',fixtureDir),'utf8'));
+const source=readFileSync(new URL('committedStore.15e33856.js',fixtureDir));
+assert.equal(createHash('sha256').update(source).digest('hex'),provenance.sha256,'historical geometry source matches its recorded digest');
+// The original module imports siblings using paths relative to readView/.
+const baselineUrl=new URL(`../src/inkbox/presentation/readView/.v03-geometry-baseline-${randomUUID()}.mjs`,import.meta.url);
+writeFileSync(baselineUrl,source,{flag:'wx'});
 try {
   const baseline=await import(baselineUrl.href);
   function run(api,kind) {
@@ -73,7 +76,7 @@ try {
       sequence:api.getCommittedFrame(w).commitSequence,day:w.day};
     configureFrameBreakdown({enabled:false});api.disposeCommittedWorlds(w);return result;
   }
-  const output={baseline:'15e33856',scope:'complete producer publication fixture, 512x320, 20 commits; excludes simulation, GPU and browser',pairs:[]};
+  const output={baseline:provenance.commit,scope:'complete producer publication fixture, 512x320, 20 commits; excludes simulation, GPU and browser',pairs:[]};
   for(const kind of ['entity-only','full-dirty']) {
     let expectedLayers;
     run(baseline,kind);run(candidate,kind);

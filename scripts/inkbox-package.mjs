@@ -22,6 +22,8 @@ const FILES = [
   'scripts/inkbox-v03-fixtures.mjs',
   'scripts/inkbox-v03-browser-perf.mjs',
   'scripts/inkbox-v03-committed-geometry.mjs',
+  'tests/fixtures/v03/committedStore.15e33856.js',
+  'tests/fixtures/v03/geometry-baseline.json',
   'scripts/inkbox-v03-canvas.mjs',
   'scripts/inkbox-v03-native-pair.mjs',
   'scripts/inkbox-v03-storage.mjs',
