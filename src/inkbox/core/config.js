@@ -7,7 +7,7 @@ export const APP = Object.freeze({
   id: 'inkbox',
   title: '水墨沙盒',
   subtitle: '坐天观井 · 世界盒子',
-  version: '0.3.0',
+  version: '0.3.1',
   saveKey: 'inkbox_sandbox_v1',
 });
 
