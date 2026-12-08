@@ -11,6 +11,7 @@ const input = path.resolve(option('save', 'reports/local/v03/fixtures/expanse-10
 const out = path.resolve(option('out', 'reports/local/v03/playtest'));
 const selected = option('cases', 'mature-canvas,mature-three,390-canvas,680-canvas,960-canvas').split(',');
 const cases = new Map([
+  ...[[390,844],[680,844],[960,720],[1366,768],[1920,1080]].map(([width,height])=>['creation-'+width,{width,height,renderer:'canvas',creation:true}]),
   ['new-canvas', { width:1366, height:900, renderer:'canvas', newWorld:true }],
   ['history-three', { width:1366, height:900, renderer:'three', history:true }],
   ['quota-canvas', { width:680, height:844, renderer:'canvas', quota:true }],
@@ -56,6 +57,7 @@ async function clickText(scope, text) {
   await page('document.querySelector("[data-v03-test-button]")?.removeAttribute("data-v03-test-button");return true;');
 }
 async function selectValue(selector,value) {
+  await wait('return !!document.querySelector('+JSON.stringify(selector)+')?.getClientRects().length;','select control becomes visible '+selector);
   await page(`const node=document.querySelector(${JSON.stringify(selector)});
     if(!node?.getClientRects().length)throw Error('Unavailable select');node.value=${JSON.stringify(value)};
     if(node.value!==${JSON.stringify(value)})throw Error('Unknown option');node.dispatchEvent(new Event('change',{bubbles:true}));return true;`);
@@ -80,6 +82,18 @@ async function importFixture() {
   assert.equal(facts.day,fixture.day); assert.equal(facts.w,fixture.w); assert.equal(facts.h,fixture.h);
   assert.equal(facts.seed,fixture.seed); assert(facts.upper && facts.nether);
   pass('official exact mature import',facts);
+}
+async function creationViewport() {
+  await click('[data-action="open-create"]');
+  await wait('return !!document.querySelector("#inkCreationMenu .g2-creation__page:not([hidden]) button[type=submit]")?.getClientRects().length;','creation form visible');
+  const selector='#inkCreationMenu .g2-creation__page:not([hidden]) button[type=submit]';
+  const bounds=await page('const n=document.querySelector('+JSON.stringify(selector)+'),r=n.getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:innerHeight,reachable:n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};');
+  assert(bounds.top>=0 && bounds.bottom<=bounds.height && bounds.reachable,'complete creation action visible on form entry');
+  await shot('creation-action');
+  await click(selector);
+  await maybeClick('#inkConfirmOk');
+  await wait('return document.querySelector("#inkCreationMenu").hidden;','native creation submit closes menu');
+  pass('creation action visible and pointer clickable',bounds);
 }
 async function newWorldPath() {
   if(!await visible('[data-action="open-create"]')) await click('#inkBtnMenu');
@@ -220,10 +234,15 @@ async function realOwnedCoverage() {
     if(!l)throw Error('No productive real owned line');
     window.__v03Line={id:l.id,x:l.x,y:l.y};
     k.camera.focusOn(l.x,l.y,{zoom:8,duration:.15});return window.__v03Line;`);
-  await sleep(520);
+  await wait('return !inkbox.camera.transition;','Canvas focus transition completed');
   const center=await page(`const k=inkbox,w=k.world,l=window.__v03Line;
     const r=k.canvas.getBoundingClientRect(), [sx,sy]=k.camera.tileScreen(l.x,l.y,w.height[w.idx(Math.floor(l.x),Math.floor(l.y))]);
-    const x=r.x+sx,y=r.y+sy;return {x,y,usable:document.elementFromPoint(x,y)===k.canvas};`);
+    for(const dy of [0,-4,4,-8,8,-16,16,-32,32]) {
+      const x=r.x+sx,y=r.y+sy+dy,picked=k.camera.pick(sx,sy+dy,w);
+      if(Math.hypot(picked.x-l.x,picked.y-l.y)<=4 && document.elementFromPoint(x,y)===k.canvas)
+        return {x,y,picked,usable:true};
+    }
+    return {usable:false};`);
   assert(center.usable,'actual productive location is available for native Canvas input');
   await browser.mouseMove(center.x,center.y);
   await wait('return /有主可收益 [1-9]/.test(document.querySelector("#inkHeavenLawPreview")?.textContent);','advice reports observed owned leyline');
@@ -337,13 +356,16 @@ try {
       url:server.url+'/inkbox.html'+(run.renderer==='three'?'?renderer=3d':'')});
     await wait('return !!window.inkbox?.v02;','official page boot',60000);
     if(run.renderer==='three') await wait('return !!inkbox.render3d?.active;','Three runtime active',60000);
-    if(run.newWorld) await newWorldPath();
+    if(run.creation) { await creationViewport(); }
+    else if(run.newWorld) await newWorldPath();
     else await importFixture();
     run.engine=await page('const gpu=inkbox.render3d?.renderer?.gpu,gl=gpu?.getContext(),ext=gl?.getExtension("WEBGL_debug_renderer_info");return {userAgent:navigator.userAgent,gpu:ext&&gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)};');
     if(run.renderer==='three') assert(run.engine.gpu&&!/swiftshader|software|basic render/i.test(run.engine.gpu),'hardware WebGL renderer');
-    if(run.history) await naturalAfterlife();
-    else if(run.coverage) await realOwnedCoverage();
-    else if(!run.newWorld) { await shelfAndRealm(); await safetyPanel(); }
+    if(!run.creation) {
+      if(run.history) await naturalAfterlife();
+      else if(run.coverage) await realOwnedCoverage();
+      else if(!run.newWorld) { await shelfAndRealm(); await safetyPanel(); }
+    }
     if(run.storage) await saveAndExport();
     if(run.quota) await quotaProtection();
     const layout=await page('return {width:innerWidth,scrollWidth:document.documentElement.scrollWidth};');

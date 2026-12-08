@@ -89,7 +89,7 @@ export function createCreationMenuView(root, { onAction } = {}) {
   progressiveField.append(progressive, el(doc, "span", "", "渐开天地"));
   const explanation = el(doc, "p", "g2-creation__note",
     "仅逐步开放可观察与操作的范围。未开放之地依然存在，天地照常运转。");
-  const formActions = el(doc, "div", "g2-creation__row");
+  const formActions = el(doc, "div", "g2-creation__row g2-creation__form-actions");
   const submit = el(doc, "button", "g2-creation__button g2-creation__button--primary", "落笔开天");
   submit.type = "submit";
   formActions.append(submit, button(doc, "返回", "home", "g2-creation__button g2-creation__button--quiet"));

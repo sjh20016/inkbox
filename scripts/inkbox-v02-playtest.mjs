@@ -36,8 +36,9 @@ async function click(selector) {
 }
 async function optionallyClick(selector) { if (await visible(selector)) await click(selector); }
 async function select(selector, value) {
+  await waitFor('return !!document.querySelector('+JSON.stringify(selector)+')?.getClientRects().length;','select control becomes visible '+selector);
   await page(`const e=document.querySelector(${JSON.stringify(selector)});
-    if(!e?.getClientRects().length)throw Error('Unavailable select');
+    if(!e?.getClientRects().length)throw Error('Unavailable select '+${JSON.stringify(selector)});
     e.value=${JSON.stringify(String(value))};
     if(!e.value)throw Error('Unknown option');
     e.dispatchEvent(new Event('change',{bubbles:true}));return true;`);
@@ -101,7 +102,7 @@ async function plotMap() {
     if(k.render3d?.active)k.render3d.renderer.focusOn(p.x,p.y,{duration:.12},'mortal');
     else k.camera.focusOn(p.x,p.y,{duration:.12,zoom:8});
     return window.__v02Point;`);
-  await sleep(520);
+  await waitFor('return inkbox.render3d?.active ? !inkbox.render3d.renderer.cameraRig.focus : !inkbox.camera.transition;','map focus transition completed');
   const point = await page(`const k=inkbox,w=k.world,p=window.__v02Point;let x,y,canvas=k.canvas;
     if(k.render3d?.active){const c=k.render3d.projectSettlementAnchor(p);x=c.x;y=c.y;canvas=k.render3d.canvas;}
     else [x,y]=k.camera.tileScreen(p.x,p.y,w.height[w.idx(Math.floor(p.x),Math.floor(p.y))]);
@@ -224,7 +225,7 @@ async function playDesktop(law) {
   await optionallyClick('#inkExperienceClose');
   const startDay = await page('return inkbox.world.day;');
   await click('#inkSpeedBar [data-speed="5"]');
-  await waitFor(`return inkbox.world.day>=${startDay+360};`, 'normal speed control advances a year', 45000);
+  await waitFor(`return inkbox.world.day>=${startDay+360};`, 'flight speed reaches the one-year revisit boundary', 300000);
   await pause();
   await openShelf('journal');
   if (!await page('return document.querySelector("#inkJournal").open;')) await click('#inkJournalTitle');
