@@ -13,7 +13,7 @@
     "test:wx-em2:native": "node scripts/inkbox-e-m2-native.mjs",
     "profile:wx-em2": "node scripts/inkbox-e-m2-profile.mjs",
     "profile:wx-em2:browser": "node scripts/inkbox-e-m2-browser.mjs",
-    "test:wanxiang": "node scripts/inkbox-wx-content.mjs && node scripts/inkbox-wx-core.mjs && node scripts/inkbox-wx-practice.mjs && node scripts/inkbox-wx-damage.mjs && node scripts/inkbox-wx-experiences.mjs && node scripts/inkbox-wx-healing.mjs && node scripts/inkbox-wx-artifacts.mjs && node scripts/inkbox-wx-integration.mjs && node scripts/inkbox-wx-ui.mjs",
+    "test:wanxiang": "node scripts/inkbox-wx-content.mjs && node scripts/inkbox-wx-core.mjs && node scripts/inkbox-wx-practice.mjs && node scripts/inkbox-wx-damage.mjs && node scripts/inkbox-wx-experiences.mjs && node scripts/inkbox-wx-healing.mjs && node scripts/inkbox-wx-artifacts.mjs && node scripts/inkbox-wx-integration.mjs && node scripts/inkbox-wx-ui.mjs && node scripts/inkbox-a2-rest.mjs && node scripts/inkbox-a2-feeding.mjs && node scripts/inkbox-a3-hp.mjs && node scripts/inkbox-a3-retreat.mjs",
     "profile:wanxiang": "node scripts/inkbox-wx-profile.mjs",
     "test:wanxiang:browser": "node scripts/inkbox-wx-browser.mjs",
     "test:e2-lite": "node scripts/inkbox-e2-lite.mjs && node scripts/inkbox-e2-lite-input.mjs",
@@ -191,7 +191,7 @@
     "profile:wanxiang:s1": "node scripts/inkbox-wx-s1-profile.mjs",
     "profile:wanxiang:s1:perf": "node --expose-gc scripts/inkbox-wx-s1-perf.mjs",
     "audit:wx-em2:data": "node scripts/inkbox-e-m2-summarize.mjs",
-    "test:v03": "node scripts/inkbox-v03-committed-geometry.mjs && node scripts/inkbox-v03-canvas.mjs && node scripts/inkbox-v03-storage.mjs && node scripts/inkbox-v03-news.mjs && node scripts/inkbox-v03-observation.mjs && node scripts/inkbox-v03-law-preview.mjs && node scripts/inkbox-v03-intervention-facts.mjs && node scripts/inkbox-v03-browser-perf.mjs --self-test=1",
+    "test:v03": "node scripts/inkbox-v03-committed-geometry.mjs && node scripts/inkbox-v03-canvas.mjs && node scripts/inkbox-v03-storage.mjs && node scripts/inkbox-v03-news.mjs && node scripts/inkbox-v03-observation.mjs && node scripts/inkbox-v03-law-preview.mjs && node scripts/inkbox-v03-intervention-facts.mjs && node scripts/inkbox-v031-a4-query.mjs && node scripts/inkbox-v03-browser-perf.mjs --self-test=1",
     "test:v03:multitab": "node scripts/inkbox-v03-multitab-save.mjs"
   },
   "dependencies": {
