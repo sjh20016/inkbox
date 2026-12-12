@@ -159,7 +159,7 @@
     },
     {
       "path": "src/inkbox/main.js",
-      "sha256": "279d90f798abef1904be4a8657479271b6dbb4c7c68f64362dd44171b6cff6b4",
+      "sha256": "5b58d2f01147c813257deb11c00fa19db7c5aa54be1442dd4f9d0b8ae269ab5f",
       "cardId": "main-update",
       "review": "UNI review: one click candidate per gesture, bound to its world and discarded on movement/cancel. Object powers use true IDs and skip terrain fallback. Active inspector refresh is limited to the open subject on the existing HUD cadence. Scene setup runs at genesis only. V0.2.1 independent review verified complete snapshots are captured before asynchronous storage and configured slot actions preserve revision checks. Slot deletion delegates to the existing rail UI module. The main.js line budget is unchanged. The v11 import distinguishes a valid mortal-only world from lost realm data; the generated realm controllers are attached normally afterwards. V0.3 review: the same synchronous committed World and runtime are captured before storage. The existing guards, main line limit and command paths remain. Observation uses the HUD cadence and the constant-size realm readout is gated by the open shelf."
     },
@@ -327,7 +327,7 @@
     },
     {
       "path": "src/inkbox/ui/railPanels.js",
-      "sha256": "0a2b59a4a1f829e40457ce8f380040c180a85f1114734786ddde6b4fadc8a6ee",
+      "sha256": "05df02817f2f324f21fd379c06833c7f6d2e32547ccd083e1b7bdeb432843275",
       "cardId": "e2ra2-committed-boundary",
       "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.2.1 slots use existing synchronous metadata; delete is disabled for an empty or busy slot. The delete confirmation captures the selected slot before waiting for storage and keeps the bounded metadata and existing busy state. V0.3 review: guarded watch and history links are bound to stable references with date-checked death archives. Old watch entries with later proven replacement are kept without selecting the new identity. Existing slot actions remain bounded. V0.3 afterlife link uses the same death day and existing bounded current ghost authority. It revalidates on click and does not add simulation writes."
     },
@@ -399,7 +399,7 @@
     },
     {
       "path": "src/inkbox/io/save.js",
-      "sha256": "075bf28df5f3859f490cad99a224a6cf5dec082a9a7904e3d115fc17d9fc3f04",
+      "sha256": "6899852bd6d909b9cf8d5f50b0542e386515ba0ca08219161c03e6165085de11",
       "cardId": "v021-restored-encounter",
       "review": "Reviewed exact route metadata and historic mortal-only import with isolated G8 restoration and rejection of streams for absent realms. V0.3 review: handles pre-await serialization failure and storage rejection while retaining existing exact v11 layout and transactional backend. Failure evidence includes the phase and browser error name."
     }
@@ -585,7 +585,7 @@
       "cacheInvalidation": "Weak world identity generations; day/revision or explicit bridge invalidation refresh. Late old-world commands rejected. World swap gives new identity.",
       "dataLifetime": "Transient WeakMap frame per World; no Entity/World/Map refs emitted by Frame/Query and no save fields.",
       "failureAndExit": "Existing G7 validation/cancel/undo/receipts remain authoritative; bridge rejects stale generations and invalidates in finally.",
-      "testEvidence": "Complete same-command/undo/read sequence100/40090d dt3+3d dt0.1 World/all RNG+v11 fork equality; real Canvas draw command parity incl injury bar; original G7 and bounded read guard tests. Browser/perf still required. E-INT.2 source composition was statically reviewed; combined tests and browser acceptance are required."
+      "testEvidence": "Complete same-command/undo/read sequence100/40090d dt3+3d dt0.1 World/all RNG+v11 fork equality; real Canvas draw command parity incl injury bar; original G7 and bounded read guard tests. E-INT.2 source composition was statically reviewed. A1 reviewed the inherited V0.3.1 button binding to a single-slot overwrite confirmation and terminal feedback. The original day-21/day-22 browser cases and G7 confirmation/cancellation exercise this path."
     },
     {
       "id": "site-search",
@@ -815,12 +815,12 @@
       "settlementObjects": "Up to three open encounters and three travelling participants each per plane.",
       "timePrecision": "Existing movement decision; read and attach plan days only at save and load boundaries.",
       "worstCaseCost": "No new plans, topology builds or map walks at save or restore. Existing capped route arrays are validated. The optional day adds one number for each valid route.",
-      "queryMethod": "WeakMap lookup by encounter participant and constant-time comparison with the existing geography epoch.",
+      "queryMethod": "WeakMap lookup by encounter participant and constant-time comparison with the existing geography epoch. The inherited V0.3.1 storage path reserves the selected key before encoding, then checks that key and publishes its record in the same transaction. Confirm and delete inspect one selected slot; the backend reads that slot's record including its existing encoded bytes.",
       "rngContract": "No stream changes or new draws. Exact restore keeps the original route timing.",
       "cacheInvalidation": "The first edit invalidates restored plans even if derived connectivity is still dirty. A dirty batch continues to coalesce.",
       "dataLifetime": "Optional plan date in v11 for exact terrain. The cache remains transient. No full route cache or geography output is serialized.",
       "failureAndExit": "An invalid or unproven date is rejected or replanned through the previous path. Closed or missing routes are never revived.",
-      "testEvidence": "WX-B active route and restoration fixtures, T0 dirty batch coalescing, G8 mortal-only recovery and archived first-difference comparison."
+      "testEvidence": "WX-B active route and restoration fixtures, T0 dirty batch coalescing, G8 mortal-only recovery and archived first-difference comparison. A1 original and candidate browser races compare the whole new slot and the untouched neighboring bytes. The released old request reports its terminal status before a fresh third tab verifies the new snapshot."
     }
   ]
 }
