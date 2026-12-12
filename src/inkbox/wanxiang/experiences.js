@@ -138,6 +138,11 @@ export function experienceHp(e,day=0) {
  return (active('tempered_bones')?.06:0)-(active('wounded_insight')?.05:0)+(nearVow?.08:0)-(active('sword_blight')?.12:0)-(active('meridian_damage')?.10:0)-(active('site_wound')?.06:0);
 }
 
+export function experienceRetreat(e,day=0) {
+ const p=e?.wanxiang;
+ return [p?.traits,p?.states].some(list=>list?.some(t=>t.id==='risk_fear'&&(t.expiresDay==null||t.expiresDay>day)))?.05:0;
+}
+
 export function experienceEffects(e,day=0,world=null) {
  const measuring=workMetricsEnabled(world);
  const p=e?.wanxiang,activeIds=new Set();

@@ -1,6 +1,6 @@
 import {conditionsObserverActive,deriveConditions} from './conditions.js';
 import { effectiveAttribute } from './profile.js';
-import {experienceEffects,experienceHp} from './experiences.js';
+import {experienceEffects,experienceHp,experienceRetreat} from './experiences.js';
 import { getCatalogEntry } from './catalog.js';
 import {workMetricsEnabled,countWorkMetric,recordWorkActor,startWorkMetric,endWorkMetric} from '../sim/workMetrics.js';
 export const EFFECT_DEFAULTS=Object.freeze({cultivation:1,hp:1,combat:1,learning:1,pollution:1,healing:1,perception:1,travel:1,physical_power:1,spell_cost:1,breakthrough:0,action:0,retreat:0,escape:0,detectRadius:0,healingReceived:1,aidIntent:1});
@@ -19,6 +19,9 @@ function perceptionTerms(effects) {
 function hpTerms(effects) {
   return Object.entries(effects || {}).filter(([key,value]) => key==='hp'&&Number.isFinite(value));
 }
+function retreatTerms(effects) {
+  return Object.entries(effects || {}).filter(([key,value]) => (key==='retreat'||key==='escape')&&Number.isFinite(value));
+}
 function definition(id){
  let d=compiled.get(id);if(d){if(metrics)metrics.cacheHits++;return d;}
  const row=getCatalogEntry(id),allowed=!["trait","persistent","state","bond"].includes(row?.category);
@@ -27,7 +30,8 @@ function definition(id){
  const perceptionConditional=conditional.map(row=>({condition:row.condition,terms:perceptionTerms(row.effects)}))
    .filter(row=>row.terms.length);
  const hp=hpTerms(effects),hpConditional=conditional.map(row=>({condition:row.condition,terms:hpTerms(row.effects)})).filter(row=>row.terms.length);
- d={effects,conditional,perception,perceptionConditional,hp,hpConditional};compiled.set(id,d);if(metrics)metrics.cacheMisses++;return d;
+ const retreat=retreatTerms(effects),retreatConditional=conditional.map(row=>({condition:row.condition,terms:retreatTerms(row.effects)})).filter(row=>row.terms.length);
+ d={effects,conditional,perception,perceptionConditional,hp,hpConditional,retreat,retreatConditional};compiled.set(id,d);if(metrics)metrics.cacheMisses++;return d;
 }
 function activeEntries(p, day) {
   return [p.physique,p.hexagram,p.daoSeed,...p.bloodlines.filter(x=>!x.latent),...p.traits,...p.states,...p.personality]
@@ -98,6 +102,40 @@ export function readHpEffect(entity,context={}) {
   }
   hp+=experienceHp(entity,day);
   return clampEffect('hp',hp);
+}
+
+/** The additive axes consumed by the current Life retreat decision. */
+export function readRetreatEffects(entity,context={}) {
+  if(effectsDiagnosticsActive()) {
+    const {retreat,escape}=readEffects(entity,context,'retreat');
+    return {retreat,escape};
+  }
+  const world=context.world,measuring=workMetricsEnabled(world);
+  if(measuring)countRead(world,entity,'retreat');
+  const out={retreat:EFFECT_DEFAULTS.retreat,escape:EFFECT_DEFAULTS.escape};
+  if(!entity?.wanxiang)return out;
+  const day=context.day??world?.day??0,entries=activeEntries(entity.wanxiang,day);
+  if(measuring) {
+    countWorkMetric(world,'effects.alloc.result');
+    countWorkMetric(world,'effects.alloc.entryArrays',3);
+  }
+  let needed,conditional;
+  for(const entry of entries) {
+    const row=definition(entry.id);
+    for(const [key,value] of row.retreat)out[key]+=value;
+    for(const rule of row.retreatConditional) {
+      (needed ||= new Set()).add(rule.condition);
+      (conditional ||= []).push(rule);
+    }
+  }
+  if(needed) {
+    const conditions=deriveConditions(entity,{...context,needed});
+    for(const rule of conditional)if(conditions[rule.condition]===true)for(const [key,value] of rule.terms)out[key]+=value;
+  }
+  out.retreat+=experienceRetreat(entity,day);
+  out.retreat=clampEffect('retreat',out.retreat);
+  out.escape=clampEffect('escape',out.escape);
+  return out;
 }
 
 /** The two axes consumed by Life.findEnemy. Only catalog projections are cached. */

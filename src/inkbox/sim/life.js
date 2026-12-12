@@ -3,7 +3,7 @@ import { emitCommittedFact } from '../wanxiang/experiences.js';
 import { reduceIncomingDamage, postCombatHit } from '../wanxiang/damage.js';
 import { stepLegendTravel } from '../wanxiang/legend.js';
 import { initializeBornProfile } from '../wanxiang/runtime.js';
-import { readEffects, readPerception, effectsDiagnosticsActive } from '../wanxiang/effects.js';
+import { readEffects, readPerception, readRetreatEffects, effectsDiagnosticsActive } from '../wanxiang/effects.js';
 import { stepEncounterTravel } from '../wanxiang/encounters.js';
 import { enterSite } from './sites.js';
 import { heavenLawFactorAt } from './heavenLaws.js';
@@ -965,7 +965,7 @@ export class Life {
     // 状态机
     e.timer -= dtDays;
     const enemy = this.findEnemy(e, 9);
-    const retreatEffects=readEffects(e,{day:world.day,world,target:enemy},'retreat');
+    const retreatEffects=readRetreatEffects(e,{day:world.day,world,target:enemy});
     const retreatFraction=WOUNDED_HP_FRACTION+retreatEffects.retreat+retreatEffects.escape;
     if(!enemy&&e.state==='flee'){
       const wound=e.wanxiang?.experienceLedger?.records?.findLast(r=>r.type==='combat-wound'&&world.day-r.day<=180);
