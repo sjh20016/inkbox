@@ -13,11 +13,16 @@ import { reactToTool } from '../src/inkbox/sim/busanzi.js';
 import { peekRuntimeEvents } from '../src/inkbox/core/runtimeEvents.js';
 import { rngStream } from '../src/inkbox/core/noise.js';
 import { savedRuntimeOf } from '../src/inkbox/io/save.js';
-import { persistStorageSnapshot } from '../src/inkbox/ui/v03Storage.js';
+import { persistStorageSnapshot, confirmSlotOverwrite } from '../src/inkbox/ui/v03Storage.js';
+import { writeSlot, removeSlot } from '../src/inkbox/io/slotBackend.js';
 import { getCommittedFrame, disposeCommittedWorlds, manageCommittedWorlds } from '../src/inkbox/presentation/readView/committedStore.js';
 
 const source=readFileSync(new URL('../src/inkbox/main.js',import.meta.url),'utf8');
 const previousDocument=globalThis.document;
+const previousStorage=globalThis.localStorage;
+const storage=new Map();
+globalThis.localStorage={get length(){return storage.size;},key:i=>[...storage.keys()][i]??null,
+  getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,String(value)),removeItem:key=>storage.delete(key)};
 const elements=new Map();
 function element(id){
   if(elements.has(id))return elements.get(id);
@@ -46,9 +51,9 @@ function bindPersistence(sb,{save,load}){
   const start=source.indexOf("    $('inkBtnSave').addEventListener('click'");
   const end=source.indexOf('    // Q26：',start);
   assert(start>0&&end>start);
-  new Function('$','persistStorageSnapshot','loadFromStorage','listSlots','plainSaveTag','Life','rngStream','savedRuntimeOf',
+  new Function('$','persistStorageSnapshot','confirmSlotOverwrite','loadFromStorage','listSlots','plainSaveTag','Life','rngStream','savedRuntimeOf',
     'getCommittedFrame','disposeCommittedWorlds','manageCommittedWorlds',source.slice(start,end))
-    .call(sb,id=>element(id),(...args)=>persistStorageSnapshot(...args,save),load,()=>[],()=>'',Life,rngStream,savedRuntimeOf,
+    .call(sb,id=>element(id),(...args)=>persistStorageSnapshot(...args,save),confirmSlotOverwrite,load,()=>[],()=>'',Life,rngStream,savedRuntimeOf,
       getCommittedFrame,disposeCommittedWorlds,manageCommittedWorlds);
 }
 function bindImport(sb,importer){
@@ -70,7 +75,7 @@ try{
   {
     const sb=sandbox(),gate=deferred();sb.qol.markDirty('terrain');
     bindPersistence(sb,{save:()=>gate.promise,load:()=>{throw Error('unexpected load');}});
-    element('inkBtnSave').listeners.click();assert(sb.qol.isBusy('inkBtnSave'));
+    element('inkBtnSave').listeners.click();assert(sb.qol.isBusy('inkBtnSave'));await tick();
     sb.qol.markDirty('terrain');gate.resolve({ok:true,bytes:100,rawBytes:200,codec:'gzip'});await tick();
     assert(sb.qol.isDirty());assert(sb.notices.some(s=>s.includes('仍有未保存改动')));
     assert(!sb.qol.isBusy('inkBtnSave'));checks++;
@@ -125,5 +130,17 @@ try{
     sb.tool=TOOL_BY_ID.drain;sb.history.begin();sb.applyTool(true,{point:{x:16,y:12},radius:4});
     assert(!sb.history.end('dry drain'));assert(sb.notices.some(s=>s.includes('积水没有实际减少')));checks++;
   }
-}finally{globalThis.document=previousDocument;}
+  {
+    const sb=sandbox();let saved=0;
+    await writeSlot('slot1','preserved',{seed:7001,day:21});
+    bindPersistence(sb,{save:async()=>{saved++;return {ok:true,bytes:100,rawBytes:200,codec:'gzip'};}});
+    element('inkBtnSave').listeners.click();await tick();
+    assert(sb.qol.confirmOpen(),'existing shared slot requires confirmation');
+    assert(element('inkConfirmText').textContent.includes(sb.qol.slotLabel('slot1')),'confirmation identifies selected saved slot');
+    assert.equal(saved,0);sb.qol.closeConfirm(false);await tick();assert.equal(saved,0,'cancel never saves');
+    element('inkBtnSave').listeners.click();await tick();sb.qol.closeConfirm(true);await tick();
+    assert.equal(saved,1,'explicit confirmation saves once');
+    await removeSlot('slot1');checks++;
+  }
+}finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 console.log(`G7 persistence and rejected-tool boundaries: ${checks} groups passed`);
