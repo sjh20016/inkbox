@@ -129,7 +129,7 @@
     },
     {
       "path": "src/inkbox/sim/life.js",
-      "sha256": "9fbd2a05dff5ff637241e8a3c1f70f0ccf4123f71260f67599ffb59b37593c12",
+      "sha256": "9c1c0ee071c7d906691f54b9ec28108e734cfddbcc86dcfa001a224f2ba85e4d",
       "cardId": "life-step",
       "review": "UNI review of native attack and nearby enemy selection: two direct relationship reads on real non-sparring hits and an identity check on tagged feud targets. See uni-blood-feud. Existing update instrumentation still applies. V0.2.1 independent review verified low-frequency 26-tile choice, local-grid enemies and known near past-life friends, fixed route checks, and guarded facts. The final location review confirms that the chronicle copies the existing chosen coordinates without a new search or RNG draw. V0.3 retains grid order and compares beast range before hostility. G22 covers both directions, boundary, source death, and expiry."
     },
@@ -153,7 +153,7 @@
     },
     {
       "path": "src/inkbox/wanxiang/effects.js",
-      "sha256": "c8ea06eb839b68c283509c597f63881a5d318fc0f7a7a67db8ff0498e7385d4d",
+      "sha256": "83352268f2b55364d1d577163894fa33e302bbe87a8255284020fee2c0239449",
       "cardId": "read-effects",
       "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change. V0.3 reuses only immutable catalog projections for the two enemy perception axes. WX-C compares all catalog perception entries against the existing full effect reader."
     },
@@ -183,19 +183,19 @@
     },
     {
       "path": "src/inkbox/wanxiang/conditions.js",
-      "sha256": "7e06fe831752dae3072f77598a0e75d93f4dbedd46f7c820f40d4abbe3bf73bf",
+      "sha256": "071c2925b60d6670b2f5c400bac96a68913e1c262fe62a2a841cdd4e64d57a43",
       "cardId": "conditions",
       "review": "Independent live-spatial review and final fallback follow-up completed2026-11-11 before deliberate pin. Separate 4-cell Set buckets, native ground-escape/moveTowards notifications, live hp/state/faction and ordered mentor; Life.grid unchanged. Safe coordinate fallback, complete ordered peer fallback. Full #66 natural world/all RNG/sourceTags/forks and Object.is maps passed on these bytes. Audited synchronous loop only; arbitrary uninstrumented inside-loop mutation not claimed safe."
     },
     {
       "path": "src/inkbox/wanxiang/experiences.js",
-      "sha256": "16ac32519f9d2e29433194c5f643f0e640db0b020ecd477b628fca8f1ada78aa",
+      "sha256": "1fc13c51ae1030d3dd38686c44e785598364b15a62f2df4d82d00f55ea5bf2bf",
       "cardId": "experience-effects",
       "review": "Independent shared-only E1C source review completed before pin (2026-11-11). Narrow audited synchronous Life loop; live reads, canonical keys, duplicate rejection, formal add/remove invalidation and finally cleanup. Full #66 native world/all-RNG/sourceTag/oracle/fork proof passed100/400y90d dt3 plus3d dt0.1. Arbitrary uninstrumented mutation inside an owned interval is outside the audited contract; new paths require review."
     },
     {
       "path": "src/inkbox/sim/cultivation.js",
-      "sha256": "0759b83fcb3a59e7ee20aa28055f3f6b7de90503820e6018165751977480d293",
+      "sha256": "efb01d34afa4767c49a2081847f5595a2e13dff1269b700690420053c3514350",
       "cardId": "cultivation-consumer",
       "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change."
     },
@@ -243,7 +243,7 @@
     },
     {
       "path": "src/inkbox/presentation/readView/committedStore.js",
-      "sha256": "b80b7649dc21cde19180cf2e083a9c4380c39aa2dc298779726397aba5744ce3",
+      "sha256": "c714375f0bf9f29459ad337630acb84f6888b1c2cb3e3e47dca50febc322bf61",
       "cardId": "e2ra2-committed-boundary",
       "review": "E2R-a.2 independent source review completed 2026-11-14; root deliberately pins this explicit file after review. Complete synchronous publication and migrated-consumer poison tests; original simulation/RNG/dt unchanged. Does not certify legacy readers for product async execution. V0.3 independent review covered full and partial layer order, stage and plane metadata, frozen old reads, failure closure and the unchanged dirty revision. The 512x320 production publication comparison preserved all layer bytes."
     },
@@ -512,7 +512,7 @@
     {
       "id": "life-step",
       "consumerAndFactSource": "Life.step/stepEntity consume existing World facts; C2 gates skill maintenance and B2 calls nearestSeekSite only in the existing planNext roll<0.42 branch.",
-      "settlementObjects": "Life traverses the same entity list. Skill maintenance is eligible for level>0, existing combat, or explicit skills. Each seek query scans current world.sites once.",
+      "settlementObjects": "Life traverses the same entity list. Skill maintenance is eligible for level>0, existing combat, or explicit skills. Each seek query scans current world.sites once. A2 adds constant-time guards for the current wounded actor and finite full-health meal. A3 reads retreat and escape after the same enemy selection.",
       "timePrecision": "One Life.step call per existing advance; optional dt bucket records that call's dtDays; eligibility is checked at the existing per-entity point.",
       "worstCaseCost": "Identity build O(N) and separate spatial build O(N), once each per queried native loop; exact mentor O(R), shared O(B), peer queries at most25 cells plus local candidates, dense worst case O(N). Native movement membership update uses O(1) Map/Set work. Invalid/unowned cases retain complete original scans. Build/relations/position/cell/candidate/fallback work all visible. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer. V0.2.1 adds at most 26 existing local terrain samples, a radius-16 grid query for existing threats only in an affected area, and an occasional radius-8 nearby past friend query plus at most 16 route probes per eligible local target.",
       "queryMethod": "Current plane ID/order map and independent live 4-cell spatial Set buckets; original Life.grid unchanged. Only successful spatial query with valid ordered mentor may use unordered candidates; any failure recomputes all peer fields in original array order.",
@@ -567,12 +567,12 @@
       "settlementObjects": "One requested entity plus transitive peer/shared entity scans in conditions and experiences.",
       "timePrecision": "Caller query; existing callers determine frequency.",
       "worstCaseCost": "O(readEffects calls * N) aggregate work where peer/shared scans occur; each such scan may visit up to N entities. The inherited card does not have a one-entity bound. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer.",
-      "queryMethod": "Existing per-call readEffects with the reviewed loop-owned live identity/local view where eligible; original exact scans elsewhere. No effect-result snapshot.",
+      "queryMethod": "Existing per-call readEffects uses the reviewed live identity and local view. A3 HP and retreat/escape read the requested ordered catalog terms and their conditions. Each uses local experience traits and states. When an effect or condition observer or effect timing is active, these consumers use the full effects path. Only immutable catalog definitions are shared across calls.",
       "rngContract": "Pure read; no RNG draw or stream mutation.",
       "cacheInvalidation": "No effect-result cache. Current facts are evaluated at every original call; derived identity/local view follows its reviewed loop lifetime and movement/structural invalidation contract.",
       "dataLifetime": "Derived result is transient; no save changes.",
       "failureAndExit": "Missing/dead/unavailable target follows existing effect semantics and returns safely.",
-      "testEvidence": "WX-E1 synthetic N fixtures enforce scan budgets; natural-world measurement is reported separately; purity/RNG and effect call counts remain required."
+      "testEvidence": "WX-E1 synthetic N fixtures enforce scan budgets. A2 rest and meal fixtures cover state and numeric boundaries. A3 compares the two consumer results with the full effects reader across the catalog and expiry/position/target cases, including standalone condition diagnostics. Official per-ticket World/G8/event replay and source counts are recorded separately."
     },
     {
       "id": "main-update",
@@ -631,7 +631,7 @@
       "id": "conditions",
       "consumerAndFactSource": "conditions derive peer and mentor facts during readEffects. E1C ordered mentor candidates use current relation Map and validated identity view.",
       "settlementObjects": "Current entity and directly scanned world.entities where applicable.",
-      "timePrecision": "Per readEffects invocation; called at existing simulation consumer frequency.",
+      "timePrecision": "Per effects invocation at the existing consumer point. A3 uses an O(1) subscriber check before selecting the full diagnostics path.",
       "worstCaseCost": "Identity build O(N) and separate spatial build O(N), once each per queried native loop; exact mentor O(R), shared O(B), peer queries at most25 cells plus local candidates, dense worst case O(N). Native movement membership update uses O(1) Map/Set work. Invalid/unowned cases retain complete original scans. Build/relations/position/cell/candidate/fallback work all visible.",
       "queryMethod": "Current plane ID/order map and independent live 4-cell spatial Set buckets; original Life.grid unchanged. Only successful spatial query with valid ordered mentor may use unordered candidates; any failure recomputes all peer fields in original array order.",
       "rngContract": "Read-only derivation adds no RNG draws.",
@@ -645,7 +645,7 @@
       "consumerAndFactSource": "experienceEffects derives active and shared insight facts during readEffects.",
       "settlementObjects": "Current entity and directly scanned world.entities where applicable.",
       "timePrecision": "Per readEffects invocation; called at existing simulation consumer frequency.",
-      "worstCaseCost": "Shared targets O(B) after one visible O(N) lazy loop build; invalid/unowned reads retain O(N*B) find. Active trait/state collection remains invocation-local.",
+      "worstCaseCost": "Shared targets O(B) after one visible O(N) lazy loop build. Invalid or unowned reads retain O(N*B) find. A3 HP and retreat cases use a fixed number of local O(traits + states) scans and no shared-target lookup.",
       "queryMethod": "Current canonical target identity, live hp/coordinates and original fallback find; no cached effects.",
       "rngContract": "Read-only derivation adds no RNG draws.",
       "cacheInvalidation": "Read-view scoped/invalidation contract in entity-read-view card; all other experience dependencies evaluated every call.",
@@ -655,7 +655,7 @@
     },
     {
       "id": "cultivation-consumer",
-      "consumerAndFactSource": "cultivation consumes dynamic effects during entity settlement.",
+      "consumerAndFactSource": "Cultivation consumes live effects during entity settlement. A3 maxHpFor requests a scalar HP effect at the same day and retains the original base and body multiplier.",
       "settlementObjects": "Current entity and directly scanned world.entities where applicable.",
       "timePrecision": "Per readEffects invocation; called at existing simulation consumer frequency.",
       "worstCaseCost": "Transitive cost is O(readEffects calls * N) for peer/shared scans; per-scan range is up to N. No one-entity bound. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer.",
@@ -664,7 +664,7 @@
       "cacheInvalidation": "No effect-result cache. Current facts are evaluated at every original call; derived identity/local view follows its reviewed loop lifetime and movement/structural invalidation contract.",
       "dataLifetime": "Transient derived values; no save fields.",
       "failureAndExit": "Existing missing/dead/expired fact behavior remains owned by consumer.",
-      "testEvidence": "WX-E1 controlled fixtures and complete world/RNG equivalence; anchor hash pending independent review."
+      "testEvidence": "WX-E1 controlled fixtures and complete world/RNG equivalence. A3 compares maxHpFor, bone, body multiplier, injuries and the six-tile vow boundary against the full effect path.",
     },
     {
       "id": "practice-consumer",
@@ -788,13 +788,13 @@
       "consumerAndFactSource": "Committed Frame/Query/geometry produced only after complete native advanceWorld or admitted original G7/History command; Canvas/Three entity consumers share a generation.",
       "settlementObjects": "All existing individual entity facts per managed plane, faction/visual facts, and five terrain layers; complex settlement/social Query remains guarded legacy.",
       "timePrecision": "Original synchronous variable-dt product; explicit same-day edit publication. Research fixed dt is not introduced.",
-      "worstCaseCost": "O(N) Frame plus O(N) entity Query per commit; dirty whole layers COW O(changed layers * W * H), initial/overflow five-layer projection. Current consumers still allocate Three derived rows. Primitive-slot estimates are not exact heap size.",
+      "worstCaseCost": "O(N) Frame per commit. The first requested entity Query for a Frame costs O(N), subsequent reads cost O(1), and an unqueried Frame builds zero Query rows. Dirty whole layers use COW O(changed layers * W * H). Initial and overflow cases project five layers. Three still derives renderer rows.",
       "queryMethod": "Identity-only private registry lookup; frozen primitive DTOs; managed Camera uses immutable geometry; no World/Entity/Map/mutable TypedArray exposed.",
       "rngContract": "No RNG draw or simulation rule changes. ALL runtime/RNG natural replay and independent forks required.",
       "cacheInvalidation": "Complete whole-step/whole-command commitSequence and geometry revision; replaced/disposed session identity; fixed child topology with fault tombstones.",
-      "dataLifetime": "Only current committed front retained by store; retained old DTOs remain immutable; transient counters default off; no v11 fields.",
+      "dataLifetime": "The store owns the current committed front. A weak Frame key owns a materialized Query for that Frame. Held old DTOs remain immutable across publication or disposal. The query adds no v11 fields.",
       "failureAndExit": "Build failure retains old front and faults; no arbitrary power rollback claimed; authoritative legacy reads/saves stop pending explicit recovery/replacement. Unconverted readers are documented.",
-      "testEvidence": "test:wx-e2ra2 plus original wx-e2ra, G7, G1/S1 and full Fast/Heavy. Real natural 100/400y full World/ALL runtime/RNG proof; Edge acceptance and source hash manifests reported separately."
+      "testEvidence": "test:wx-e2ra2 plus original wx-e2ra, G7, G1/S1 and full Fast/Heavy. A4 compares zero unused builds, reused reads, old commit identity, edits and world replacement. Browser interaction timings and official replay results are recorded separately."
     },
     {
       "id": "v021-sect-maintenance",
