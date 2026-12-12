@@ -6,14 +6,22 @@ import { beginBreakdown, endBreakdown, markBreakdown, frameBreakdownEnabled } fr
 
 const summary = s => Object.freeze({ worldGeneration: s.worldGeneration, commitSequence: s.sequence,
   committedDay: s.committedDay, inProgress: s.inProgress, fault: s.fault });
+const queriesByFrame = new WeakMap();
 function queryForFrame(frame) {
-  return Object.freeze({ worldGeneration: frame.worldGeneration, commitSequence: frame.commitSequence,
-    committedDay: frame.committedDay, plane: frame.plane,
-    status: Object.freeze({ schemaVersion: 1, worldGeneration: frame.worldGeneration, plane: frame.plane,
-      observedDay: frame.committedDay, entityCount: frame.entityCount, seed: frame.seed, commitSequence: frame.commitSequence }),
-    entities: Object.freeze(frame.entities.map(e => Object.freeze({ worldGeneration: frame.worldGeneration,
-      commitSequence: frame.commitSequence, plane: frame.plane, observedDay: frame.committedDay,
-      entityId: e.id, name: e.name, x: e.x, y: e.y, species: e.sp, state: e.state, level: e.level, hpRatio: e.hpRatio }))) });
+  const existing = queriesByFrame.get(frame);
+  if (existing) return existing;
+  const span = beginBreakdown('readView.queryBuild');
+  try {
+    const query = Object.freeze({ worldGeneration: frame.worldGeneration, commitSequence: frame.commitSequence,
+      committedDay: frame.committedDay, plane: frame.plane,
+      status: Object.freeze({ schemaVersion: 1, worldGeneration: frame.worldGeneration, plane: frame.plane,
+        observedDay: frame.committedDay, entityCount: frame.entityCount, seed: frame.seed, commitSequence: frame.commitSequence }),
+      entities: Object.freeze(frame.entities.map(e => Object.freeze({ worldGeneration: frame.worldGeneration,
+        commitSequence: frame.commitSequence, plane: frame.plane, observedDay: frame.committedDay,
+        entityId: e.id, name: e.name, x: e.x, y: e.y, species: e.sp, state: e.state, level: e.level, hpRatio: e.hpRatio }))) });
+    queriesByFrame.set(frame, query);
+    return query;
+  } finally { endBreakdown(span, { entityCopies: frame.entityCount, plane: frame.plane, commitSequence: frame.commitSequence }); }
 }
 function sessionFor(world) {
   const s = committedEntry(world)?.session;
@@ -29,7 +37,7 @@ function validateTopology(s) {
     // A newly exposed draft child must not escape through unmanaged fallback.
     // Never take a live World away from another committed session.
     if (actual && typeof actual === 'object' && (!committedEntry(actual) || committedEntry(actual).session.disposed)) {
-      const tombstone = { frames: Object.freeze({}), queries: Object.freeze({}), worldGeneration: s.worldGeneration,
+      const tombstone = { frames: Object.freeze({}), worldGeneration: s.worldGeneration,
         inProgress: false, fault: true, disposed: true };
       registerCommittedWorld(actual, tombstone, plane);
     }
@@ -116,21 +124,20 @@ function publish(s) {
       } });
       if (cost) {
         const frame = frames[plane], auxiliary = frame.wanling.units.length + frame.wraiths.length + frame.biyiPairs.length + frame.factions.length;
-        cost.planes++; cost.entityCopies += frame.entityCount * 2;
+        cost.planes++; cost.entityCopies += frame.entityCount;
         // Slot estimates, not heap measurements: 8 bytes per primitive slot;
         // excludes string backing, allocator overhead and retained shared arrays.
-        cost.estimatedPrimitiveBytes += frame.entityCount * (25 + 12) * 8 + auxiliary * 12 * 8;
-        cost.estimatedObjects += frame.entityCount * 2 + auxiliary + 12;
+        cost.estimatedPrimitiveBytes += frame.entityCount * 25 * 8 + auxiliary * 12 * 8;
+        cost.estimatedObjects += frame.entityCount + auxiliary + 12;
       }
     }
     // Only this assignment publishes. Earlier producer work is private on every failure.
-    const queries = Object.freeze(Object.fromEntries(Object.entries(frames).map(([plane,frame]) => [plane,queryForFrame(frame)])));
     if (cost) {
       cost.estimatedPrimitiveBytes += cost.terrainCopiedElements * 8;
       cost.estimatedObjects += cost.terrainCopiedLayers;
       markBreakdown('readView.publishCost', cost);
     }
-    s.frames = Object.freeze(frames); s.queries = queries; s.sequence = sequence; s.committedDay = frames.mortal.committedDay; s.inProgress = false;
+    s.frames = Object.freeze(frames); s.sequence = sequence; s.committedDay = frames.mortal.committedDay; s.inProgress = false;
     return summary(s);
   } catch (error) { s.fault = true; s.inProgress = false; throw error; }
   finally { endBreakdown(publishSpan); }
@@ -140,7 +147,7 @@ export function manageCommittedWorlds(root) {
   if (existing && !existing.session.disposed) return summary(existing.session);
   const s = { root, worldGeneration: existing ? allocateReadViewGeneration() : worldGeneration(root), sequence: -1, committedDay: root.day,
     worlds: { mortal: root, ...(root.upper ? { upper: root.upper } : {}), ...(root.nether ? { nether: root.nether } : {}) },
-    terrain: {}, frames: Object.freeze({}), queries: Object.freeze({}), inProgress: false, fault: false, disposed: false };
+    terrain: {}, frames: Object.freeze({}), inProgress: false, fault: false, disposed: false };
   try {
     const seen = new Set();
     for (const [plane, world] of Object.entries(s.worlds)) {
@@ -182,7 +189,8 @@ export function getCommittedFrame(world, plane) {
 export function getCommittedQuery(world, plane) {
   const entry = committedEntry(world);
   if (!entry || (plane && entry.plane !== 'mortal' && plane !== entry.plane)) return null;
-  return entry.session.queries[plane || entry.plane] ?? null;
+  const frame = entry.session.frames[plane || entry.plane];
+  return frame ? queryForFrame(frame) : null;
 }
 export function isStepInProgress(world) { return !!committedEntry(world)?.session.inProgress; }
 export const assertLegacyReadAllowed = assertCommittedLegacyReadAllowed;
@@ -190,5 +198,5 @@ export function disposeCommittedWorlds(world) {
   const s = sessionFor(world); s.disposed = true;
   for (const terrain of Object.values(s.terrain)) terrain.dispose();
   // Keep identity tombstones so disposed references can never fall back to reading draft facts.
-  s.frames = Object.freeze({}); s.queries = Object.freeze({}); s.worlds = {}; s.terrain = {}; s.root = null;
+  s.frames = Object.freeze({}); s.worlds = {}; s.terrain = {}; s.root = null;
 }
