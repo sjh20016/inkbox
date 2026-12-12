@@ -3,7 +3,7 @@ import { emitCommittedFact } from '../wanxiang/experiences.js';
 import { reduceIncomingDamage, postCombatHit } from '../wanxiang/damage.js';
 import { stepLegendTravel } from '../wanxiang/legend.js';
 import { initializeBornProfile } from '../wanxiang/runtime.js';
-import { readEffects, readPerception } from '../wanxiang/effects.js';
+import { readEffects, readPerception, effectsDiagnosticsActive } from '../wanxiang/effects.js';
 import { stepEncounterTravel } from '../wanxiang/encounters.js';
 import { enterSite } from './sites.js';
 import { heavenLawFactorAt } from './heavenLaws.js';
@@ -1316,6 +1316,8 @@ export class Life {
   }
 
   findEnemy(e, radius) {
+    // Full diagnostics retain their original read callback even for resting actors.
+    if (e.restUntil > this.world.day && !effectsDiagnosticsActive()) return null;
     const perception=readPerception(e,{day:this.world.day,world:this.world});
     radius = radius*perception.perception+(perception.detectRadius||0);
     // ── 养伤：不出战，也不逃 ──────────────────────────────

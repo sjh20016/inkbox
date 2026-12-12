@@ -9,6 +9,7 @@ let metrics=null;
 let observer=null;
 // Test/profile-only observer. It must be a pure read; disabled in production.
 export function observeEffects(callback=null){observer=callback;}
+export function effectsDiagnosticsActive(){return !!(observer||metrics);}
 export function measureEffects(enabled=true){metrics=enabled?{calls:0,staticMs:0,dynamicMs:0,cacheHits:0,cacheMisses:0}:null;return metrics;}
 const effectAxis = key => key === 'detect_radius' ? 'detectRadius' : key === 'healing_received' ? 'healingReceived' : key;
 function perceptionTerms(effects) {
