@@ -5,6 +5,7 @@ import {mentorLookup,visitNearPeers} from '../sim/entityReadView.js';
 let observer=null;
 // Opt-in pure diagnostic comparison of the COMPLETE returned map.
 export function observeConditions(callback=null){observer=callback;}
+export function conditionsObserverActive(){return !!observer;}
 
 
 export const SUPPORTED_CONDITIONS=Object.freeze(['social_sect_aid','social_mentor_aid','social_junior_aid','using_equipped_skill','always','hp_below_30','hp_above_80','mind_above_70','pollution_above_40','first_manual','manual_progress_below_half','manual_progress_above_half','at_home_village','away_from_home','sword_path','fire_path','yin_path','sword_manual','alchemy_manual','meridians_blocked','yin_meridians_open','yang_meridians_open','legal_journey','land_journey','heal_ally','heal_junior','heal_true_kin','aid_without_repayment','mentor_near','different_path_mentor','same_sect_ally_near','three_allies_near','enemy_stronger','enemy_hp_below_30','same_path_manual','paid_resource_study','after_major_success_360d','after_escape_180d','fed_and_resting','exploration','at_ruin','prior_failure_same_gate']);

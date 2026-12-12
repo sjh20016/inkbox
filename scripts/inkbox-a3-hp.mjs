@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {emptyProfile} from '../src/inkbox/wanxiang/profile.js';
 import {CATALOG} from '../src/inkbox/wanxiang/catalog.js';
 import {readEffects,readHpEffect,observeEffects,measureEffects} from '../src/inkbox/wanxiang/effects.js';
+import {observeConditions} from '../src/inkbox/wanxiang/conditions.js';
 import {maxHpFor} from '../src/inkbox/sim/cultivation.js';
 import {bodyHpMultiplier} from '../src/inkbox/wanxiang/bloodPhysique.js';
 import {enableWorkMetrics,workMetricsSnapshot} from '../src/inkbox/sim/workMetrics.js';
@@ -47,6 +48,14 @@ let notifications=0;
 observeEffects((e,c,source,effects)=>{assert.equal(source,'hp-limit');assert.equal(typeof effects.travel,'number');notifications++;});
 readHpEffect(actor,{world});observeEffects();assert.equal(notifications,1);
 const metrics=measureEffects();readHpEffect(actor,{world});measureEffects(false);assert.equal(metrics.calls,1);
+actor.wanxiang.physique.id='lunar';
+const observedConditions=[];
+observeConditions((entity,context,values)=>observedConditions.push({needed:[...context.needed],values}));
+try {
+  assert.equal(readHpEffect(actor,{world}),readEffects(actor,{world},'hp-limit').hp);
+  assert.equal(observedConditions.length,2);
+  assert.deepEqual(observedConditions[0],observedConditions[1]);
+} finally {observeConditions();}
 enableWorkMetrics(world,true,{timing:false});readHpEffect(actor,{world});
 const counts=workMetricsSnapshot(world);enableWorkMetrics(world,false);
 assert.equal(counts['effects.source.hp-limit'],1);
