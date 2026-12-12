@@ -664,7 +664,7 @@
       "cacheInvalidation": "No effect-result cache. Current facts are evaluated at every original call; derived identity/local view follows its reviewed loop lifetime and movement/structural invalidation contract.",
       "dataLifetime": "Transient derived values; no save fields.",
       "failureAndExit": "Existing missing/dead/expired fact behavior remains owned by consumer.",
-      "testEvidence": "WX-E1 controlled fixtures and complete world/RNG equivalence. A3 compares maxHpFor, bone, body multiplier, injuries and the six-tile vow boundary against the full effect path.",
+      "testEvidence": "WX-E1 controlled fixtures and complete world/RNG equivalence. A3 compares maxHpFor, bone, body multiplier, injuries and the six-tile vow boundary against the full effect path."
     },
     {
       "id": "practice-consumer",
