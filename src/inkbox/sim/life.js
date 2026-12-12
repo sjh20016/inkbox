@@ -854,7 +854,12 @@ export class Life {
     const fert = world.fertility(here);
     if (fert > 0.2 && world.fire[here] < 0.2) {
       const eat = Math.min(1, fert * dtDays * 0.05);
-      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * eat * 0.35 * readEffects(e,{day:world.day,world},'eating').healingReceived);
+      // At full health a finite, nonnegative meal is clamped to the same HP.
+      // Keep complete effect callbacks when a diagnostic subscriber is active.
+      const fullHealth = e.hp === e.maxHp && Number.isFinite(e.maxHp) && e.maxHp > 0
+        && Number.isFinite(eat) && eat >= 0 && !effectsDiagnosticsActive();
+      const healingReceived = fullHealth ? 1 : readEffects(e,{day:world.day,world},'eating').healingReceived;
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * eat * 0.35 * healingReceived);
       e.carried = Math.min(1, e.carried + eat * (info.diet > 0 ? 0.5 : 0));
     } else {
       // 死因标记：站在无肥力的地上挨饿 ⇒ `deathOther`（不是寿终）。
