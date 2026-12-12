@@ -1,6 +1,6 @@
 import {deriveConditions} from './conditions.js';
 import { effectiveAttribute } from './profile.js';
-import {experienceEffects} from './experiences.js';
+import {experienceEffects,experienceHp} from './experiences.js';
 import { getCatalogEntry } from './catalog.js';
 import {workMetricsEnabled,countWorkMetric,recordWorkActor,startWorkMetric,endWorkMetric} from '../sim/workMetrics.js';
 export const EFFECT_DEFAULTS=Object.freeze({cultivation:1,hp:1,combat:1,learning:1,pollution:1,healing:1,perception:1,travel:1,physical_power:1,spell_cost:1,breakthrough:0,action:0,retreat:0,escape:0,detectRadius:0,healingReceived:1,aidIntent:1});
@@ -16,6 +16,9 @@ function perceptionTerms(effects) {
   return Object.entries(effects || {}).filter(([key,value]) => Number.isFinite(value)
     && (key === 'perception' || effectAxis(key) === 'detectRadius'));
 }
+function hpTerms(effects) {
+  return Object.entries(effects || {}).filter(([key,value]) => key==='hp'&&Number.isFinite(value));
+}
 function definition(id){
  let d=compiled.get(id);if(d){if(metrics)metrics.cacheHits++;return d;}
  const row=getCatalogEntry(id),allowed=!["trait","persistent","state","bond"].includes(row?.category);
@@ -23,7 +26,8 @@ function definition(id){
  const perception=perceptionTerms(effects);
  const perceptionConditional=conditional.map(row=>({condition:row.condition,terms:perceptionTerms(row.effects)}))
    .filter(row=>row.terms.length);
- d={effects,conditional,perception,perceptionConditional};compiled.set(id,d);if(metrics)metrics.cacheMisses++;return d;
+ const hp=hpTerms(effects),hpConditional=conditional.map(row=>({condition:row.condition,terms:hpTerms(row.effects)})).filter(row=>row.terms.length);
+ d={effects,conditional,perception,perceptionConditional,hp,hpConditional};compiled.set(id,d);if(metrics)metrics.cacheMisses++;return d;
 }
 function activeEntries(p, day) {
   return [p.physique,p.hexagram,p.daoSeed,...p.bloodlines.filter(x=>!x.latent),...p.traits,...p.states,...p.personality]
@@ -68,6 +72,32 @@ export function readEffects(entity,context={},source='other') {
  if(measuring)endWorkMetric(world,'effects.clamp',clampStart);
  if(metrics)metrics.dynamicMs+=performance.now()-dynamicStart;
  if(observer)observer(entity,context,source,out);return out;
+}
+
+/** The HP axis consumed by cultivation.maxHpFor, evaluated at this call. */
+export function readHpEffect(entity,context={}) {
+  if(effectsDiagnosticsActive())return readEffects(entity,context,'hp-limit').hp;
+  const world=context.world,measuring=workMetricsEnabled(world);
+  if(measuring)countRead(world,entity,'hp-limit');
+  if(!entity?.wanxiang)return EFFECT_DEFAULTS.hp;
+  let hp=EFFECT_DEFAULTS.hp+(effectiveAttribute(entity,'bone')-50)/500;
+  const day=context.day??world?.day??0,entries=activeEntries(entity.wanxiang,day);
+  if(measuring)countWorkMetric(world,'effects.alloc.entryArrays',3);
+  let needed,conditional;
+  for(const entry of entries) {
+    const row=definition(entry.id);
+    for(const [,value] of row.hp)hp+=value;
+    for(const rule of row.hpConditional) {
+      (needed ||= new Set()).add(rule.condition);
+      (conditional ||= []).push(rule);
+    }
+  }
+  if(needed) {
+    const conditions=deriveConditions(entity,{...context,needed});
+    for(const rule of conditional)if(conditions[rule.condition]===true)for(const [,value] of rule.terms)hp+=value;
+  }
+  hp+=experienceHp(entity,day);
+  return clampEffect('hp',hp);
 }
 
 /** The two axes consumed by Life.findEnemy. Only catalog projections are cached. */

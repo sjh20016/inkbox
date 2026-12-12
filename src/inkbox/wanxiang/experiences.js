@@ -128,6 +128,16 @@ export function consumeGateAid(e,day=0) {
  if(index<0)return false;
  p.states.splice(index,1);p.revision++;return true;
 }
+// These consumers use only local health modifiers. Match experienceEffects'
+// expiry-only treatment, including dormant traits and the first vow lookup.
+export function experienceHp(e,day=0) {
+ const p=e?.wanxiang;
+ const active=id=>[p?.traits,p?.states].some(list=>list?.some(t=>t.id===id&&(t.expiresDay==null||t.expiresDay>day)));
+ const vow=p?.traits?.find(t=>t.id==='seal_vow');
+ const nearVow=vow&&Math.hypot(e.x-vow.anchorX,e.y-vow.anchorY)<=6;
+ return (active('tempered_bones')?.06:0)-(active('wounded_insight')?.05:0)+(nearVow?.08:0)-(active('sword_blight')?.12:0)-(active('meridian_damage')?.10:0)-(active('site_wound')?.06:0);
+}
+
 export function experienceEffects(e,day=0,world=null) {
  const measuring=workMetricsEnabled(world);
  const p=e?.wanxiang,activeIds=new Set();

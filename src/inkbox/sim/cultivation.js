@@ -1,7 +1,7 @@
 import { bodyHpMultiplier, bodyCombatMultiplier } from '../wanxiang/bloodPhysique.js';
 import { ROOT_TIERS } from '../wanxiang/catalog.js';
 import { rootQuality } from '../wanxiang/profile.js';
-import { readEffects } from '../wanxiang/effects.js';
+import { readEffects, readHpEffect } from '../wanxiang/effects.js';
 import { practiceCultivationMultiplier } from '../wanxiang/practice.js';
 import { emitCommittedFact, consumeGateAid } from '../wanxiang/experiences.js';
 import { daoSeedCultivation } from '../wanxiang/daoSeeds.js';
@@ -152,7 +152,7 @@ export function maxHpFor(entity, day = 0, world = null) {
   const level = entity.level || 0;
   // 先有真实修为、后有体质：awaken 在转换 sp 前已经写入 level=1。
   const base = isPracticingHuman(entity) ? 220 : 100;
-  return Math.round(base * (1 + level * 0.55) * readEffects(entity,{day,world},'hp-limit').hp * bodyHpMultiplier(entity));
+  return Math.round(base * (1 + level * 0.55) * readHpEffect(entity,{day,world}) * bodyHpMultiplier(entity));
 }
 
 /**
