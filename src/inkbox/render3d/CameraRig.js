@@ -2,15 +2,26 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export class CameraRig {
-  constructor(canvas, dimensions, coordinates) {
+  constructor(canvas, dimensions, coordinates, { topDown = false } = {}) {
+    this.topDown = topDown;
     this.dimensions = { w: dimensions.w, h: dimensions.h }; this.coordinates = coordinates;
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 3000);
+    // North is -Z on the map. Centering OrbitControls' polar system
+    // on that axis lets the camera point along -Y without a pole singularity.
+    if (topDown) this.camera.up.set(0, 0, -1);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: null };
     this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
     this.controls.minPolarAngle = Math.PI / 12; this.controls.maxPolarAngle = Math.PI / 2.65;
     this.controls.minZoom = 0.5; this.controls.maxZoom = 18;
-    this.controls.screenSpacePanning = false;
+    this.controls.screenSpacePanning = topDown;
+    if (topDown) {
+      this.controls.enableRotate = false;
+      this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+      this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
+      this.controls.minPolarAngle = this.controls.maxPolarAngle = Math.PI / 2;
+      this.controls.minAzimuthAngle = this.controls.maxAzimuthAngle = 0;
+    }
     this.controls.addEventListener('start', () => this.cancelFocus());
     this.fit();
   }
@@ -23,15 +34,22 @@ export class CameraRig {
   }
   fit() {
     this.cancelFocus(); this.controls.target.set(0, 0, 0);
-    this.camera.position.set(180, 250, 240); this.camera.zoom = this.accessZoom();
+    this.camera.position.set(180, 250, 240);
+    if (this.topDown) this.alignTopDown(this.camera.position.length());
+    this.camera.zoom = this.accessZoom();
     this.accessTransition = null;
     this.camera.updateProjectionMatrix(); this.controls.update();
+  }
+  alignTopDown(distance) {
+    this.camera.position.copy(this.controls.target);
+    this.camera.position.y += distance;
   }
   /**
    * V1 · 山海入画「观山」推荐视角：远 / 中 / 近三档循环。更低的俯角让山形以剪影立起，
    * 远景留出背景画幅与云底；中、近景保持当前目标点，只改俯角与焦距。
    */
   scenic(step = null) {
+    if (this.topDown) return null;
     const presets = [{ polar: 1.0, zoom: 1.18, recenter: true }, { polar: 1.08, zoom: 2.6 }, { polar: 1.13, zoom: 5.2 }];
     this.scenicStep = Number.isInteger(step) ? step % presets.length : ((this.scenicStep ?? -1) + 1) % presets.length;
     const p = presets[this.scenicStep], target = this.controls.target;
@@ -84,12 +102,14 @@ export class CameraRig {
     this.accessTransition = null;
     this.camera.position.fromArray(view.position);
     this.controls.target.fromArray(view.target);
+    if (this.topDown) this.alignTopDown(Math.max(1, this.camera.position.distanceTo(this.controls.target)));
     this.camera.zoom = view.zoom;
     this.clampAccessTarget();
     this.camera.updateProjectionMatrix();
     this.controls.update();
   }
   rotate(angle) {
+    if (this.topDown) return;
     this.cancelFocus(); const offset = this.camera.position.clone().sub(this.controls.target);
     offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
     this.camera.position.copy(this.controls.target).add(offset); this.controls.update();

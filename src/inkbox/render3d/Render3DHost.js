@@ -56,7 +56,7 @@ export class Render3DHost {
     this.shanhai = new ShanhaiAtmosphere(this);
     this.sceneryEnabled = options.scenery !== false;
     this.debug = new RenderDebug(); this.coordinates = createCoordinates(world);
-    this.cameraRig = options.cameraRig || new CameraRig(canvas, { w: world.w, h: world.h }, this.coordinates);
+    this.cameraRig = options.cameraRig || new CameraRig(canvas, { w: world.w, h: world.h }, this.coordinates, { topDown: options.topDown });
     this.picker = new PlanePicker(this); this.realmPrototype = new RealmView3DPrototype(this);
     this.brushOverlay = new BrushOverlay(); this.ring = this.brushOverlay.mesh; this.scene.add(this.ring);
     this.draftPath = new DraftPathOverlay({ coordinates: this.coordinates }); this.scene.add(this.draftPath.mesh);
@@ -461,6 +461,24 @@ export class Render3DHost {
       creatureInstances: sum(s => s.entities?.creatureBatch?.stats.instances || 0),
       geography: this.getGeographyStats(),
     });
+  }
+  /** On-demand evidence. Render list sizes count submitted items before
+   * multi-pass expansion. The terrain counters measure queued updates. */
+  readScrollMetrics() {
+    const list = this.gpu.renderLists?.get(this.scene, 0);
+    const camera = this.cameraRig.camera;
+    return {
+      ...this.debug.metrics,
+      topDown: !!this.cameraRig.topDown,
+      view: this.cameraRig.observationView(),
+      frustum: { left: camera.left, right: camera.right, top: camera.top, bottom: camera.bottom },
+      viewport: { width: this.width, height: this.height, dpr: this.gpu.getPixelRatio() },
+      drawingBufferPixels: this.canvas.width * this.canvas.height,
+      renderItems: { opaque: list?.opaque.length || 0, transparent: list?.transparent.length || 0,
+        transmissive: list?.transmissive.length || 0 },
+      terrainUpdatesByPlane: Object.fromEntries([...this.stages].map(([plane, stage]) =>
+        [plane, stage.terrain.artData ? { ...stage.terrain.artData.uploads } : null])),
+    };
   }
   getGeographyStats() {
     const stages = {};

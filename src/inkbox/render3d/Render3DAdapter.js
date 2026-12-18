@@ -78,6 +78,7 @@ export class Render3DAdapter {
     stage.append(this.canvas);
     const artParams = new URLSearchParams(globalThis.location?.search || '');
     const requestedArt = artParams.get('art');
+    this.topDown = artParams.get('scroll') === 'c4';
     configureTerrainGpu(artParams);
     const artProfile = requestedArt === 'off' ? 'baseline' : requestedArt || 'shanhai-v1';
     const diagnostics = artDebugOptions();
@@ -85,7 +86,7 @@ export class Render3DAdapter {
     if (artParams.get('lines') === 'off') SHANHAI_OPTIONS.lines = 'off';
     // V1.3：自然雕刻默认开启；`?sculpt=classic` 回到 V1.2 的线性累加 + 硬夹笔刷（对照 / 回退）。
     if (artParams.get('sculpt') === 'classic') SCULPT_OPTIONS.natural = false;
-    try { this.renderer = new Renderer3D(this.canvas, sandbox.world, { artProfile, lodEnabled: artParams.get('lod') !== 'off',
+    try { this.renderer = new Renderer3D(this.canvas, sandbox.world, { artProfile, topDown: this.topDown, lodEnabled: artParams.get('lod') !== 'off',
       artDevelopment: diagnostics.development, artDebugView: diagnostics.debugView,
       productionAssets: artParams.get('assets') !== 'off', decorations: artParams.get('decorations') !== 'off',
       // 异兽库：默认异步加载世界试装 4 种；测试可从 sandbox 注入库/加载器，`?creatures=off` 回退旧占位。
@@ -104,6 +105,11 @@ export class Render3DAdapter {
     this.panel = document.createElement('div'); this.panel.id = 'inkRender3DTools';
     Object.assign(this.panel.style, { position: 'absolute', top: '10px', left: '10px', right: '10px', zIndex: '4', display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center', padding: '7px', background: '#eee5d3ed', border: '1px solid #a99b7d', borderRadius: '6px', fontSize: '12px' });
     this.panel.innerHTML = `<b>山河沙盘</b><select aria-label="沙盘工具"></select><label>半径 <input aria-label="笔刷半径" type="range" min="1" max="32" value="6" style="width:65px"><output data-radius>6</output></label><label>强度 <input aria-label="笔刷强度" type="range" min="0.005" max="0.12" step="0.005" value="0.035" style="width:65px"><output data-strength>0.035</output></label><span data-edit-state></span><button data-action="fit">全图</button><button data-action="scenic" title="推荐视角：远 / 中 / 近循环（R）">观山</button><label title="纯装饰景观：亭塔桥舟 / 悬殿天门 / 断柱碑林魂灯；不可交互"><input type="checkbox" data-scenery checked> 画中景</label><button data-action="focus">聚焦选中格</button><button data-action="toggle">切回 Canvas</button><span aria-label="相机快捷键">WASD 平移 · Shift 加速 · Q/E 旋转 · 中键旋转 · 滚轮缩放 · F 全图 · R 观山</span><details><summary>操作 / 性能</summary><div>左键检视 / 施放 · 拖动笔刷；切换工具取消未提交笔画。</div><div data-debug style="position:absolute;top:100%;left:0;background:#eee5d3f5;padding:10px;white-space:pre-line;pointer-events:none"></div></details>`;
+    this.cameraHelp = this.topDown
+      ? 'WASD 平移 · Shift 加速 · 中键拖图 · 滚轮缩放 · F 全图'
+      : 'WASD 平移 · Shift 加速 · Q/E 旋转 · 中键旋转 · 滚轮缩放 · F 全图 · R 观山';
+    this.panel.querySelector('[aria-label="相机快捷键"]').textContent = this.cameraHelp;
+    this.panel.querySelector('[data-action="scenic"]').hidden = this.topDown;
     const modeSelect = this.panel.querySelector('select[aria-label="沙盘工具"]');
     for (const tool of TOOLS.filter(item => !item.playerHidden)) modeSelect.add(new Option(tool.name, tool.id));
     for (const [id, name] of [['smooth', '平滑'], ['ridge', '山脊'], ['basin', '盆地']]) modeSelect.add(new Option(name, id));
@@ -235,7 +241,18 @@ export class Render3DAdapter {
       }
     }, true);
     this.listen(window, 'keyup', e => { this.heldCameraKeys.delete(e.key.toLowerCase()); });
-    this.listen(this.canvas, 'webglcontextlost', e => { e.preventDefault(); this.setActive(false); sandbox.notify('3D 图形上下文丢失，已回到 Canvas；恢复后可重新切入。'); });
+    this.listen(this.canvas, 'webglcontextlost', e => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.setActive(false);
+      this.panel.querySelector('[data-action="toggle"]').disabled = true;
+      sandbox.notify('3D 图形上下文丢失，已回到 Canvas；恢复后可重新切入。');
+    });
+    this.listen(this.canvas, 'webglcontextrestored', () => {
+      this.contextLost = false;
+      this.panel.querySelector('[data-action="toggle"]').disabled = false;
+      this.renderer.picker.clearHoverCache();
+    });
     this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(stage);
     this.originalFocus = sandbox.camera.focusOn; this.originalFit = sandbox.camera.fit;
     const adapter = this;
@@ -413,6 +430,7 @@ export class Render3DAdapter {
       visible: point.z >= -1 && point.z <= 1 && Math.abs(point.x) < 1 && Math.abs(point.y) < 1 };
   }
   setActive(active) {
+    if (active && this.contextLost) return;
     this.cancelStroke(); if(!active)this.clearCameraKeys(); this.invalidateHover(active ? '3d-enter' : '3d-exit'); if(this.active&&!active)this.clearHistory('切回 Canvas 已清除沙盘编辑会话');this.active = active; this.lastNow = null;
     if (active && TOOL_BY_ID[this.sandbox.toolId]) this.setTool(this.sandbox.toolId);
     this.canvas.hidden = !active; this.readout.hidden = !active;
@@ -812,11 +830,11 @@ export class Render3DAdapter {
     const village = cell?.kind === 'settlement' ? viewedWorld.villages?.find(v => v.id === cell.settlementId) : null;
     const readoutText = (this.mode === 'beast' ? `万灵 · ${WANLING_BY_KEY.get(this.sandbox.wanlingForm)?.name || '当康'}｜点选地图投放 · ` : '') + (boundaryText || (this.mode === 'root' && cell?.entityId != null ? `人物 ${cell.entityId} · 格 ${cell.x}, ${cell.y} · 点击赐灵根` : village ? `聚落 · ${village.name}` : cell && cell.plane
       ? `${cell.plane} · 格 ${cell.x}, ${cell.y} · 高程 ${viewedWorld.height[cell.y * viewedWorld.w + cell.x]?.toFixed(4)} · ${TERRAIN_INFO[viewedWorld.type[cell.y * viewedWorld.w + cell.x]]?.name || '—'}`
-      : 'WASD 平移 · Shift 加速 · 左键检视 / 雕刻 · 中键旋转 · 滚轮缩放 · F 全图'));
+      : this.cameraHelp));
     if (this.readout.textContent !== readoutText) this.readout.textContent = readoutText;
     if (!this.lastDebug || now - this.lastDebug > 0.3) {
       this.lastDebug = now;
-      let debugText = `WASD 平移 · Shift 加速 · Q/E 旋转 · F 全图\n左键检视 / 雕刻 · 中键旋转 · 滚轮缩放\n${metrics.fps.toFixed(1)} FPS · ${metrics.frameMs.toFixed(1)} ms/frame\n${metrics.drawCalls} draws · ${metrics.triangles} triangles\n${metrics.terrainVertices} terrain vertices · ${metrics.treeInstances} trees\n${metrics.entityInstances} entities · ${metrics.houseInstances} buildings · ${metrics.markerInstances} markers\nRaycast ${metrics.lastRaycastMs.toFixed(2)} ms（上次查询） · hover ${this.hoverStats.raycasts} 次 raycast / ${this.hoverStats.cacheHits} 次复用\nrender submit ${metrics.renderMs.toFixed(2)} ms\nCPU 更新 ${metrics.layerUpdateMs.toFixed(2)} ms（桥扫描 ${metrics.bridgeScanMs.toFixed(2)} · 地形 ${metrics.terrainUpdateMs.toFixed(2)} · 水 ${metrics.waterUpdateMs.toFixed(2)} · 植被 ${metrics.vegetationUpdateMs.toFixed(2)}）\n实体 ${metrics.entityUpdateMs.toFixed(2)} ms · 建筑 ${metrics.settlementUpdateMs.toFixed(2)} ms · 标记 ${metrics.markerUpdateMs.toFixed(2)} ms`;
+      let debugText = `${this.cameraHelp}\n左键检视 / 雕刻\n${metrics.fps.toFixed(1)} FPS · ${metrics.frameMs.toFixed(1)} ms/frame\n${metrics.drawCalls} draws · ${metrics.triangles} triangles\n${metrics.terrainVertices} terrain vertices · ${metrics.treeInstances} trees\n${metrics.entityInstances} entities · ${metrics.houseInstances} buildings · ${metrics.markerInstances} markers\nRaycast ${metrics.lastRaycastMs.toFixed(2)} ms（上次查询） · hover ${this.hoverStats.raycasts} 次 raycast / ${this.hoverStats.cacheHits} 次复用\nrender submit ${metrics.renderMs.toFixed(2)} ms\nCPU 更新 ${metrics.layerUpdateMs.toFixed(2)} ms（桥扫描 ${metrics.bridgeScanMs.toFixed(2)} · 地形 ${metrics.terrainUpdateMs.toFixed(2)} · 水 ${metrics.waterUpdateMs.toFixed(2)} · 植被 ${metrics.vegetationUpdateMs.toFixed(2)}）\n实体 ${metrics.entityUpdateMs.toFixed(2)} ms · 建筑 ${metrics.settlementUpdateMs.toFixed(2)} ms · 标记 ${metrics.markerUpdateMs.toFixed(2)} ms`;
       if (metrics.lod) {
         const names = { tree: 'Trees', character: 'Characters', building: 'Buildings' };
         debugText += '\n' + Object.entries(metrics.lod).map(([key, value]) =>
