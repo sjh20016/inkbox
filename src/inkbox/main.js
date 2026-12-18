@@ -70,6 +70,7 @@ import { History, withWaterEditBatch } from './sim/powers.js';
 // ⚠️ `busanziTierName` / `busanziNextStep` / `busanziRecent` 已随「不算子」面板
 //    搬进 `ui/railPanels.js`；本文件只留开机问候与落笔回话这两个**交互**入口。
 import { greetOnBoot, reactToTool } from './sim/busanzi.js';
+import { createScrollTrial } from './render/scrollTrial.js';
 import { TerrainLayer } from './render/terrainLayer.js';
 import { UnitsLayer } from './render/unitsLayer.js';
 import { renderFrame, worldGeneration } from './presentation/readView/index.js';
@@ -231,6 +232,7 @@ class Sandbox {
     this.canvas = $('inkCanvas');
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     this.camera = new Camera();
+    this.scrollTrial = createScrollTrial(this);
     this.units = new UnitsLayer();
     // ── 表现叠层状态（D7-C）────────────────────────────────
     // `focusPulses` 是**真实时间**驱动的短命墨环列表（见 render/overlayLayer.js）。
@@ -1012,6 +1014,7 @@ class Sandbox {
         return;
       }
       if (tool.readonly) {
+        if (this.scrollTrial?.inspect()) return;
         this.environmentObservation?.select({ plane: 'mortal', x: this.hoverTile.x, y: this.hoverTile.y });
         if (!this.inspectMortalFeatureAt?.(this.hoverTile.x, this.hoverTile.y)
           && !this.inspectWanlingCanvas(this.pointer.x, this.pointer.y)
@@ -1264,6 +1267,7 @@ class Sandbox {
     });
     $('inkBtnPause').addEventListener('click', () => this.togglePause());
     $('inkBtnGrid').addEventListener('click', () => this.toggleGrid());
+    if (this.scrollTrial?.gpu) { $('inkBtnRelief').classList.remove('on'); $('inkBtnRelief').textContent = '俯视'; }
     $('inkBtnRelief').addEventListener('click', () => this.toggleRelief());
     $('inkBtnFit').addEventListener('click', () => {
       this.camera.fit(this.world);
@@ -1608,6 +1612,7 @@ class Sandbox {
   }
 
   toggleRelief() {
+    if (this.scrollTrial?.gpu) return this.notify('广卷采用固定俯视，滚轮可切换远近。');
     this.camera.relief = !this.camera.relief;
     this.terrain.setRelief(this.camera.relief);
     // 上界图层也要跟着切投影，否则视界里还按旧投影贴图，与窗外的山水对不上。
@@ -2570,6 +2575,7 @@ class Sandbox {
     endBreakdown(threeSpan, { rendered: !!rendered3d });
     this.transitPanel?.frame(now);
     this.v02?.frame(now);
+    if (this.scrollTrial && !this.scrollTrial.beforeDraw()) return;
     if (rendered3d) return;
     canvasSpan = beginBreakdown('render.canvas');
     const ctx = this.ctx;
@@ -2582,51 +2588,47 @@ class Sandbox {
     ctx.fillStyle = INK.paperDeep;
     ctx.fillRect(0, 0, width, height);
 
-    if (this.terrain.needsRender(now, this.dirty)) {
-      const terrainSpan = beginBreakdown('render.canvas.terrain');
-      this.terrain.render(now, true);
-      endBreakdown(terrainSpan);
-      this.dirty = false;
-    }
-
-    const zoom = this.camera.zoom;
-    const originX = this.camera.toScreenX(0);
-    const originY = this.camera.toScreenY(-this.terrain.pad);
     ctx.save();
     this.camera.clipAccess(ctx);
-    ctx.drawImage(
-      this.terrain.canvas,
-      0, 0, this.terrain.canvas.width, this.terrain.canvas.height,
-      originX, originY,
-      this.terrain.canvas.width * zoom, this.terrain.canvas.height * zoom,
-    );
+    const broad = this.scrollTrial?.gpu?.draw(this, ctx, now);
+    if (broad) {
+      this.scrollTrial.forceTerrain = true;
+      this.dirty = false;
+    } else {
+      if (this.scrollTrial?.forceTerrain || this.terrain.needsRender(now, this.dirty)) {
+        if (this.scrollTrial) this.scrollTrial.forceTerrain = false;
+        const terrainSpan = beginBreakdown('render.canvas.terrain');
+        this.terrain.render(now, true);
+        endBreakdown(terrainSpan);
+        this.dirty = false;
+      }
 
-    this.units.drawTerritory(ctx, this.camera, world, this.terrain.pad);
+      const zoom = this.camera.zoom;
+      const originX = this.camera.toScreenX(0);
+      const originY = this.camera.toScreenY(-this.terrain.pad);
+      ctx.drawImage(
+        this.terrain.canvas,
+        0, 0, this.terrain.canvas.width, this.terrain.canvas.height,
+        originX, originY,
+        this.terrain.canvas.width * zoom, this.terrain.canvas.height * zoom,
+      );
+
+      this.units.drawTerritory(ctx, this.camera, world, this.terrain.pad);
+    }
     this.units.drawLeylines(ctx, this.camera, world, now);
-    // ── 空间裂缝（阶段三 · 块四）──────────────────────────
-    // 画在**地形/地脉之上、人造物之下**：裂缝是「地上的裂口」（地表级），
-    // 而建筑 / 宗门 / 地点 / 实体都是**立在地上**的东西，理应盖在裂口之上。
-    // 这样也保证实体在最上层——玩家仍能看见「谁站在缝边上 / 谁正被吸走」；
-    // 若把缝盖在人之上，人会看起来凭空消失，正好与「凡人被吸走后失踪」混淆。
-    // 位置由代理 B 在 `render/unitsLayer.js` 的 `drawRifts` 注释里一并给出
-    // （`main.js:1159` 之后、`drawStructures` 之前）。
-    // ⚠️ 真实签名是 `drawRifts(ctx, camera, world, time)`（**不是我原先假设的
-    //    `(ctx, world, cam, now)`**——参数顺序不同，按 B 的来）。
-    // ⚠️ 与 `render/realmViewLayer.js` 的 `drawRiftBorder` 是两回事：那个画的是
-    //    **视界窗口**边缘的缝（UI 提示），这个画的是地图上**真实存在**的裂缝实体。
+    // 裂缝随地表绘制，近景人物和建筑覆盖在其上。
     this.units.drawRifts(ctx, this.camera, world, now);
     if (this.showGrid) this.units.drawGrid(ctx, this.camera, world);
-    this.units.drawStructures(ctx, this.camera, world);
+    if (!broad) this.units.drawStructures(ctx, this.camera, world);
     this.units.drawSects(ctx, this.camera, world);
     this.units.drawSites(ctx, this.camera, world, now);
-    this.units.drawEntities(ctx, this.camera, world, now, renderFrame(world, 'mortal'));
-    drawWanling(ctx,this.camera,world,now);
-    // 凡间鬼影（D6-3 工程包 B）。**必须单独调**：这批实体不在 `world.entities`
-    // 里（理由见 `sim/wraiths.js` 头注释），`drawEntities` 一行都画不到它们。
-    // 画在凡人**之后**：鬼浮在人上面（半透明），视觉上像「从人身里透出来」。
-    // ⚠️ 这是**加法**——不要删掉上面那次 `drawEntities`，也不要合并两者。
-    this.units.drawWraiths(ctx, this.camera, world, now);
-    this.units.drawFireGlow(ctx, this.camera, world, now);
+    if (!broad) {
+      this.units.drawEntities(ctx, this.camera, world, now, renderFrame(world, 'mortal'));
+      drawWanling(ctx,this.camera,world,now);
+      // 鬼影独立于实体列表，叠在人物之上。
+      this.units.drawWraiths(ctx, this.camera, world, now);
+      this.units.drawFireGlow(ctx, this.camera, world, now);
+    }
     // ── FX 表现层（D7-D / D8-C 多位面）──────────────────────
     // 画在实体 / 火光**之上**、标签**之下**：特效属于「此刻的舞台效果」，
     // 但地名与人物名仍要能读清（标签盖在特效上）。
