@@ -24,6 +24,8 @@ const SNOWLINE = 0.84;
 const ROCKLINE = 0.66;
 /** 云雾带的层数：三层低频噪声交叉淡入，做出「云在走」而不用每帧算噪声 */
 const MIST_LAYERS = 3;
+const DIRTY_TILE_WIDTH = 32;
+const DIRTY_TILE_HEIGHT = 16;
 
 const tmpA = [0, 0, 0];
 const tmpB = [0, 0, 0];
@@ -55,13 +57,19 @@ export class TerrainLayer {
   constructor(world, options = {}) {
     this.world = world;
     this.relief = options.relief !== false;
+    this.incremental = options.incremental ?? new URLSearchParams(globalThis.location?.search).get('scroll') === 'c2';
+    this.telemetry = { fullUploads: 0, partialUploads: 0, uploadedPixels: 0, paintedCells: 0, staticShadeCells: 0 };
+    this.dirtyTiles = null;
     this.pad = this.relief ? Math.ceil((world.reliefScale || 10) * 1.06) + 2 : 0;
     this.allocate(world.w, world.h);
     this.lastRender = -1e9;
     this.time = 0;
   }
 
-  invalidate() { this.lastRender = -Infinity; }
+  invalidate() {
+    this.lastRender = -Infinity;
+    this.dirtyTiles = null;
+  }
 
   allocate(w, h) {
     this.w = w;
@@ -74,6 +82,7 @@ export class TerrainLayer {
     this.image = this.ctx.createImageData(w, this.bufferH);
     this.data = this.image.data;
     this.words = new Uint32Array(this.data.buffer, this.data.byteOffset, this.data.byteLength / 4);
+    this.dirtyTiles = null;
     // Cache only the land color prefix before animated mist. Float64 preserves
     // the original Number arithmetic; water, mist, qi, fire and relief still draw.
     // The Three host also constructs TerrainLayers, but never needs this cache.
@@ -130,6 +139,17 @@ export class TerrainLayer {
       layers.push(field);
     }
     this.mist = layers;
+    if (this.incremental && !this.relief) {
+      const active = new Uint8Array(w * h);
+      for (let i = 0; i < active.length; i += 1) {
+        // At maximum altitude the tint is applied only above a factor of
+        // .012. Using a conservative bound avoids testing weak mist at every frame.
+        for (const field of layers) {
+          if (field[i] > .511) { active[i] = 1; break; }
+        }
+      }
+      this.mistCanTint = active;
+    }
   }
 
   setWorld(world) {
@@ -154,7 +174,7 @@ export class TerrainLayer {
     return dirty || now - this.lastRender > 0.11;
   }
 
-  prepareLandCache() {
+  prepareLandCache(paintDirty) {
     const { world, wash, w, h } = this;
     if (!this.landInputs) {
       const size = w * h;
@@ -172,6 +192,7 @@ export class TerrainLayer {
       ...INK_RGB.shadow, ...INK_RGB.mist, ...INK_RGB.azurite].join(',');
     if (palette !== this.landPalette) {
       valid.fill(0);
+      paintDirty?.fill(1);
       this.landPalette = palette;
     } else {
       for (let y = 0, i = 0; y < h; y += 1) {
@@ -180,12 +201,17 @@ export class TerrainLayer {
             // Slopes, ridges and shoreline ink read neighbouring height/water.
             for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny += 1) {
               for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx += 1) {
-                valid[ny * w + nx] = 0;
+                const neighbour = ny * w + nx;
+                valid[neighbour] = 0;
+                if (paintDirty) paintDirty[neighbour] = 1;
               }
             }
           }
           if (world.type[i] !== old.type[i] || world.veg[i] !== old.veg[i]
-            || world.temp[i] !== old.temp[i] || wash[i] !== old.wash[i]) valid[i] = 0;
+            || world.temp[i] !== old.temp[i] || wash[i] !== old.wash[i]) {
+            valid[i] = 0;
+            if (paintDirty) paintDirty[i] = 1;
+          }
         }
       }
     }
@@ -208,7 +234,7 @@ export class TerrainLayer {
     // Reinterpret the clamped paper bytes in native endianness; do not assume
     // a packed RGB order or that the palette cannot change between renders.
     paperPixel[0] = paper[0]; paperPixel[1] = paper[1]; paperPixel[2] = paper[2]; paperPixel[3] = 255;
-    this.words.fill(paperWord[0]);
+
 
     const wash = this.wash;
     const shimmer = Math.sin(time * 0.9);
@@ -237,7 +263,22 @@ export class TerrainLayer {
     const prevR = this._prevR;
     const prevG = this._prevG;
     const prevB = this._prevB;
-    this.prepareLandCache();
+    const incremental = this.incremental && !relief;
+    const scope = incremental && this.dirtyTiles;
+    const full = !scope || scope.bounds.x0 !== bounds.x0 || scope.bounds.x1 !== bounds.x1
+      || scope.bounds.y0 !== bounds.y0 || scope.bounds.y1 !== bounds.y1;
+    if (full) this.words.fill(paperWord[0]);
+    if (incremental && full) this.dirtyTiles = {
+      bounds, time, dirty: new Uint8Array(w * h),
+      fire: new Float32Array(w * h), qi: new Float32Array(w * h),
+      chunks: new Uint8Array(Math.ceil(w / DIRTY_TILE_WIDTH) * Math.ceil(h / DIRTY_TILE_HEIGHT)),
+    };
+    const sparse = incremental && !full ? this.dirtyTiles : null;
+    sparse?.dirty.fill(0);
+    sparse?.chunks.fill(0);
+    this.prepareLandCache(sparse?.dirty);
+    let painted = 0, shaded = 0;
+    const chunkColumns = Math.ceil(w / DIRTY_TILE_WIDTH);
     const landColor = this.landColor;
     const landValid = this.landValid;
 
@@ -246,12 +287,19 @@ export class TerrainLayer {
         const i = y * w + x;
         const hv = height[i];
         const depth = water[i];
+        if (sparse && !sparse.dirty[i] && fire[i] === sparse.fire[i] && qi[i] === sparse.qi[i]) {
+          if (sparse.time === time) continue;
+          // Below the mist line and outside water a cell has no time-varying term.
+          if (depth <= 0.0015 && (hv <= seaLevel + 0.16 || !this.mistCanTint[i])) continue;
+        }
+        painted += 1;
         // 水面是平的：立体视图里水的落笔高度取「水面」而不是「水底」，
         // 否则海床的高低起伏会在海面上拖出一条条灰色云影。
         const drawH = depth > 0.0015 ? hv + depth : hv;
         const row = relief ? y + pad - Math.round(drawH * reliefScale) : y;
         if (row < 0 || row >= bufferH) continue;
         const p = (row * w + x) * 4;
+        const previous = sparse ? this.words[p / 4] : 0;
 
         const t = type[i];
         const base = TERRAIN_RGB[t] || TERRAIN_RGB[TERRAIN.GRASS];
@@ -294,6 +342,7 @@ export class TerrainLayer {
             g = landColor[colorOffset + 1];
             b = landColor[colorOffset + 2];
           } else {
+        shaded += 1;
         const xm = x > 0 ? x - 1 : x;
         const xp = x < w - 1 ? x + 1 : x;
         const ym = y > 0 ? y - 1 : y;
@@ -521,10 +570,39 @@ export class TerrainLayer {
         data[p + 1] = tmpB[1] + gv;
         data[p + 2] = tmpB[2] + gv;
         data[p + 3] = 255;
+        if (sparse && this.words[p / 4] !== previous) sparse.chunks[
+          Math.floor(y / DIRTY_TILE_HEIGHT) * chunkColumns + Math.floor(x / DIRTY_TILE_WIDTH)
+        ] = 1;
       }
     }
 
-    this.ctx.putImageData(this.image, 0, 0);
+    if (incremental) {
+      this.dirtyTiles.fire.set(fire);
+      this.dirtyTiles.qi.set(qi);
+      this.dirtyTiles.time = time;
+    }
+    this.telemetry.paintedCells += painted;
+    this.telemetry.staticShadeCells += shaded;
+    if (full) {
+      this.ctx.putImageData(this.image, 0, 0);
+      this.telemetry.fullUploads += 1;
+      this.telemetry.uploadedPixels += w * bufferH;
+    } else {
+      // Coalesce adjacent dirty chunks into horizontal strips. Keep the
+      // original RGBA buffer so putImageData uses the exact same pixel bytes.
+      for (let y = 0; y < h; y += DIRTY_TILE_HEIGHT) {
+        for (let c = 0; c < chunkColumns;) {
+          const offset = (y / DIRTY_TILE_HEIGHT) * chunkColumns;
+          if (!sparse.chunks[offset + c]) { c += 1; continue; }
+          const x = c * DIRTY_TILE_WIDTH;
+          do { c += 1; } while (c < chunkColumns && sparse.chunks[offset + c]);
+          const width = Math.min(w, c * DIRTY_TILE_WIDTH) - x, height = Math.min(DIRTY_TILE_HEIGHT, h - y);
+          this.ctx.putImageData(this.image, 0, 0, x, y, width, height);
+          this.telemetry.partialUploads += 1;
+          this.telemetry.uploadedPixels += width * height;
+        }
+      }
+    }
     this.lastRender = time;
   }
 }

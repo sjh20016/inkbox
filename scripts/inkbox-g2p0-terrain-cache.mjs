@@ -17,8 +17,8 @@ const { TerrainLayer } = await import('../src/inkbox/render/terrainLayer.js');
 let checks = 0;
 const worlds = [generateWorld, generateUpperWorld, generateNetherWorld]
   .map(generate => generate({ preset: { w: 64, h: 48 }, seed: 673231, scatter: false }));
-for (const world of worlds) for (const relief of [true, false]) {
-  const layer = new TerrainLayer(world, { relief });
+for (const incremental of [false, true]) for (const world of worlds) for (const relief of [true, false]) {
+  const layer = new TerrainLayer(world, { relief, incremental });
   const compare = (name, time = 19.99) => {
     layer.render(time, true);
     const cold = new TerrainLayer(layer.world, { relief: layer.relief });
@@ -87,4 +87,32 @@ for (const world of worlds) for (const relief of [true, false]) {
   assert(layer.landColor.length === layer.world.size * 3);
   assert.equal(Object.hasOwn(world, 'landColor'), false, 'cache belongs to renderer');
 }
+// A dry, low, flat reference scene has no time-dependent terrain pixels.
+// One fire edit uploads a bounded strip and no static land prefix is rebuilt.
+const flatWorld = generateWorld({ preset: { w: 64, h: 48 }, seed: 15501, scatter: false });
+flatWorld.height.fill(.34);
+flatWorld.water.fill(0);
+flatWorld.fire.fill(0);
+recomputeAll(flatWorld);
+const flat = new TerrainLayer(flatWorld, { relief: false, incremental: true });
+flat.render(0, true);
+const initial = { ...flat.telemetry };
+for (let frame = 1; frame <= 300; frame += 1) flat.render(frame / 10, true);
+assert.deepEqual(flat.telemetry, initial, '30s idle draws no pixels and uploads zero bytes');
+const i = flatWorld.idx(24, 24);
+flatWorld.fire[i] = .5;
+flat.render(31, true);
+assert.equal(flat.telemetry.fullUploads, initial.fullUploads);
+assert.equal(flat.telemetry.paintedCells - initial.paintedCells, 1);
+assert.equal(flat.telemetry.staticShadeCells, initial.staticShadeCells);
+assert.equal(flat.telemetry.uploadedPixels - initial.uploadedPixels, 512);
+const legacy = new TerrainLayer(flatWorld, { relief: false, incremental: false });
+legacy.render(31, true);
+assert.deepEqual(flat.data, legacy.data, 'single-cell upload is equivalent to a full repaint');
+flatWorld.fire[i] = 0;
+flat.render(32, true);
+legacy.render(32, true);
+assert.deepEqual(flat.data, legacy.data, 'clearing the fire removes the previous tint');
+checks += 3;
+
 console.log(`G2-P0 terrain cache: ${checks} exact cold/warm comparisons passed`);
