@@ -312,11 +312,24 @@ export class TerrainLayer {
         if (depth > 0.0015) {
           // ── 水面 ───────────────────────────────────────
           // 用满水深区间，避免近岸出现一圈突兀的色带
-          const deep = Math.min(1, depth / 0.3);
-          mixRgb(TERRAIN_RGB[TERRAIN.SHALLOW], TERRAIN_RGB[TERRAIN.DEEP], deep, tmpA);
-          // 近岸留一道亮边，像水口勾勒
-          const rim = 1 - Math.min(1, depth / 0.02);
-          mixRgb(tmpA, INK_RGB.paper, rim * 0.55, tmpA);
+          const colorOffset = i * 3;
+          if (incremental && landValid[i]) {
+            tmpA[0] = landColor[colorOffset];
+            tmpA[1] = landColor[colorOffset + 1];
+            tmpA[2] = landColor[colorOffset + 2];
+          } else {
+            const deep = Math.min(1, depth / 0.3);
+            mixRgb(TERRAIN_RGB[TERRAIN.SHALLOW], TERRAIN_RGB[TERRAIN.DEEP], deep, tmpA);
+            // 近岸留一道亮边，像水口勾勒
+            const rim = 1 - Math.min(1, depth / 0.02);
+            mixRgb(tmpA, INK_RGB.paper, rim * 0.55, tmpA);
+            if (incremental) {
+              landColor[colorOffset] = tmpA[0];
+              landColor[colorOffset + 1] = tmpA[1];
+              landColor[colorOffset + 2] = tmpA[2];
+              landValid[i] = 1;
+            }
+          }
           // 浪花：贴着岸的一圈白沫，随时间明灭。
           // 用「相邻格是不是陆地」判断岸线，而不是看水深——
           // 深水区也会因为水深起伏出现亮边，那样满海都是泡沫。
