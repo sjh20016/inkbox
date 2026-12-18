@@ -1,5 +1,6 @@
 import { TERRAIN_INFO } from '../core/config.js';
 import { renderFrame } from '../presentation/readView/index.js';
+import { assertCommittedLegacyReadAllowed } from '../presentation/readView/committedRegistry.js';
 import { TERRAIN_LAYERS, subscribeTerrainChanges, readTerrainChanges, disposeTerrainSubscription } from '../world/terrainChanges.js';
 import { ACTIVE } from '../world/transitState.js';
 import { personRef } from '../wanxiang/storyFacts.js';
@@ -160,13 +161,19 @@ function buildMarks(world, frame, camera) {
   const add = (x, y, diameter, color) => points.push(x, y, diameter, ...color);
   const canSee = (x, y) => Number.isFinite(x) && Number.isFinite(y) &&
     x >= 0 && y >= 0 && x < world.w && y < world.h && camera.canAccess(x, y);
-  for (const actor of world.entities) {
+  // ReadFrame owns positions and names. Its schema has no incarnation, so
+  // resolve identity at this same synchronous committed boundary.
+  assertCommittedLegacyReadAllowed(world);
+  const actorsById = new Map(world.entities.filter(Boolean).map(actor => [actor.id, actor]));
+  for (const actor of frame.entities) {
     if (actor.hp <= 0 || !canSee(actor.x, actor.y)) continue;
+    const ref = personRef(frame.plane, actorsById.get(actor.id));
+    if (!ref) continue;
     const bx = Math.floor(actor.x / BUCKET), by = Math.floor(actor.y / BUCKET);
     const key = bx + by * Math.ceil(world.w / BUCKET);
     let people = groups.get(key);
     if (!people) groups.set(key, people = []);
-    people.push({ ...personRef(frame.plane, actor), name: actor.name, x: actor.x, y: actor.y });
+    people.push({ ...ref, name: actor.name, x: actor.x, y: actor.y });
   }
   for (const people of groups.values()) {
     // For a group use the mean of its real coordinates. Show solo actors at
@@ -254,6 +261,8 @@ export function createScrollGpu() {
         return false;
       }
       if (fault || gl?.isContextLost()) return false;
+      try { assertCommittedLegacyReadAllowed(next); }
+      catch { return false; }
       const frame = renderFrame(next, 'mortal');
       if (!frame?.geometry || camera.viewW <= 0 || camera.viewH <= 0) return false;
       const width = Math.round(camera.viewW * dpr), height = Math.round(camera.viewH * dpr);
@@ -346,6 +355,8 @@ export function createScrollGpu() {
     },
     rosterAt(target, x, y) {
       if (target !== renderedWorld || !renderedFrame || renderFrame(target, 'mortal') !== renderedFrame) return [];
+      try { assertCommittedLegacyReadAllowed(target); }
+      catch { return []; }
       let closest = null, distance = Infinity;
       for (const mark of markers) {
         const pixels = Math.hypot(mark.x - x, mark.y - y) * renderedZoom;
