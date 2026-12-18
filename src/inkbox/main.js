@@ -3050,7 +3050,8 @@ class Sandbox {
 const sandbox = new Sandbox();
 sandbox.boot();
 window.inkbox = sandbox;
-if (new URLSearchParams(location.search).get('renderer') === '3d') {
+const threeRequested = new URLSearchParams(location.search).get('renderer') === '3d';
+if (sandbox.scrollTrial ? ['c3', 'c4'].includes(sandbox.scrollTrial.arm) : threeRequested) {
   enterRender3D(sandbox).catch(error => { console.error('Render3D:', error); sandbox.notify('3D 启动失败，继续使用 Canvas。'); });
 }
 
