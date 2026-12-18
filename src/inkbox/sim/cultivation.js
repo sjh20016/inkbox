@@ -1,7 +1,7 @@
 import { bodyHpMultiplier, bodyCombatMultiplier } from '../wanxiang/bloodPhysique.js';
 import { ROOT_TIERS } from '../wanxiang/catalog.js';
 import { rootQuality } from '../wanxiang/profile.js';
-import { readEffects, readHpEffect } from '../wanxiang/effects.js';
+import { readEffects, readHpEffect, readScalarEffect } from '../wanxiang/effects.js';
 import { practiceCultivationMultiplier } from '../wanxiang/practice.js';
 import { emitCommittedFact, consumeGateAid } from '../wanxiang/experiences.js';
 import { daoSeedCultivation } from '../wanxiang/daoSeeds.js';
@@ -354,7 +354,7 @@ export function cultivationRate(world, entity) {
     * pollutionFactor
     * madFactor
     * equipFactor
-    * bloodFactor * readEffects(entity,{day:world.day,world},'cultivation').cultivation
+    * bloodFactor * readScalarEffect(entity,{day:world.day,world},'cultivation')
     * (entity.wanxiang ? practiceCultivationMultiplier(entity,world.day) : 1) * (1 + daoSeedCultivation(entity,world));
 }
 
@@ -434,7 +434,7 @@ export function stepEntity(world, entity, dtDays, rng) {
   entity.heartDemon = clamp(entity.heartDemon - HEART_DEMON_DECAY_PER_DAY * dtDays, 0, 100);
   // 污染缓慢累积（邪修更快）
   const polluteRate = entity.dao && entity.dao.path.evil ? 0.0022 : 0.0004;
-  entity.pollution = clamp(entity.pollution + polluteRate * dtDays * readEffects(entity,{day:world.day,world},'pollution').pollution, 0, 100);
+  entity.pollution = clamp(entity.pollution + polluteRate * dtDays * readScalarEffect(entity,{day:world.day,world},'pollution'), 0, 100);
 
   // 突破
   const need = expToNext(entity.level);

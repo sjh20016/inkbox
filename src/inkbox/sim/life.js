@@ -3,7 +3,7 @@ import { emitCommittedFact } from '../wanxiang/experiences.js';
 import { reduceIncomingDamage, postCombatHit } from '../wanxiang/damage.js';
 import { stepLegendTravel } from '../wanxiang/legend.js';
 import { initializeBornProfile } from '../wanxiang/runtime.js';
-import { readEffects, readPerception, readRetreatEffects, effectsDiagnosticsActive } from '../wanxiang/effects.js';
+import { readScalarEffect, readPerception, readRetreatEffects, effectsDiagnosticsActive } from '../wanxiang/effects.js';
 import { stepEncounterTravel } from '../wanxiang/encounters.js';
 import { enterSite } from './sites.js';
 import { heavenLawFactorAt } from './heavenLaws.js';
@@ -858,7 +858,7 @@ export class Life {
       // Keep complete effect callbacks when a diagnostic subscriber is active.
       const fullHealth = e.hp === e.maxHp && Number.isFinite(e.maxHp) && e.maxHp > 0
         && Number.isFinite(eat) && eat >= 0 && !effectsDiagnosticsActive();
-      const healingReceived = fullHealth ? 1 : readEffects(e,{day:world.day,world},'eating').healingReceived;
+      const healingReceived = fullHealth ? 1 : readScalarEffect(e,{day:world.day,world},'healingReceived');
       e.hp = Math.min(e.maxHp, e.hp + e.maxHp * eat * 0.35 * healingReceived);
       e.carried = Math.min(1, e.carried + eat * (info.diet > 0 ? 0.5 : 0));
     } else {
@@ -1240,7 +1240,7 @@ export class Life {
     const terrainSpeed = TERRAIN_SPEED[world.type[here]] ?? 1;
     // 高境界的修士御剑而行，走得更快
     const realmBoost = 1 + Math.min(1.4, (e.level || 0) * 0.026);
-    const speed = BASE_TILES_PER_DAY * info.speed * terrainSpeed * realmBoost * (e.state === 'flee' ? 1.35 : 1) * readEffects(e,{day:world.day,world},'movement').travel;
+    const speed = BASE_TILES_PER_DAY * info.speed * terrainSpeed * realmBoost * (e.state === 'flee' ? 1.35 : 1) * readScalarEffect(e,{day:world.day,world},'travel');
     const stepLen = speed * dtDays;
     if (stepLen <= 0) return;
 

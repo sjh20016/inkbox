@@ -143,6 +143,31 @@ export function experienceRetreat(e,day=0) {
  return [p?.traits,p?.states].some(list=>list?.some(t=>t.id==='risk_fear'&&(t.expiresDay==null||t.expiresDay>day)))?.05:0;
 }
 
+function experienceActive(e,id,day) {
+ return e.wanxiang.traits.some(t=>t.id===id&&(t.expiresDay==null||t.expiresDay>day))
+   ||e.wanxiang.states.some(t=>t.id===id&&(t.expiresDay==null||t.expiresDay>day));
+}
+
+export function experiencePollution(e,day) {
+ return experienceActive(e,'pollution_restraint',day)?-.15:0;
+}
+
+function cultivationBonus(e,day,world,active,measuring) {
+ const shared=(e?.wanxiang?.bonds||[]).filter(row=>row.id==='shared_insight'&&!row.dormant&&row.expiresDay>day);
+ if(measuring){countWorkMetric(world,'experience.calls');countWorkMetric(world,'experience.shared.bonds',shared.length);if(shared.length&&world?.entities)countWorkMetric(world,'experience.shared.calls');}
+ const lookup=shared.length&&world?.entities?sharedInsightLookup(world,e,shared):null;
+ if(measuring&&shared.length&&world?.entities&&!lookup)countWorkMetric(world,'shared.lookupFallbacks');
+ const helper=lookup?lookup.helper:shared.length&&world?.entities?.find(other=>{if(measuring){countWorkMetric(world,'experience.shared.entitiesVisited');countWorkMetric(world,'shared.fallbackEntitiesVisited');}return other.hp>0&&Math.hypot(e.x-other.x,e.y-other.y)<=8&&shared.some(row=>row.targetKey===`${world.plane||'mortal'}:${other.id}`);});
+ if(measuring&&helper)countWorkMetric(world,'experience.shared.hits');
+ return (helper?.04:0)+(active('breakthrough_echo')?.05:0)-(active('meridian_damage')?.08:0);
+}
+
+export function experienceCultivation(e,day,world) {
+ const measuring=workMetricsEnabled(world);
+ if(measuring)countWorkMetric(world,'experience.narrowCultivation');
+ return cultivationBonus(e,day,world,id=>experienceActive(e,id,day),measuring);
+}
+
 export function experienceEffects(e,day=0,world=null) {
  const measuring=workMetricsEnabled(world);
  const p=e?.wanxiang,activeIds=new Set();
@@ -155,14 +180,9 @@ export function experienceEffects(e,day=0,world=null) {
  collect(p?.traits);collect(p?.states);
  if(measuring)countWorkMetric(world,'experience.active.sets');
  const active=id=>{if(measuring)countWorkMetric(world,'experience.active.queries');return activeIds.has(id);};
- const shared=(p?.bonds||[]).filter(row=>row.id==='shared_insight'&&!row.dormant&&row.expiresDay>day);
- if(measuring){countWorkMetric(world,'experience.calls');countWorkMetric(world,'experience.shared.bonds',shared.length);if(shared.length&&world?.entities)countWorkMetric(world,'experience.shared.calls');}
- const lookup=shared.length&&world?.entities?sharedInsightLookup(world,e,shared):null;
- if(measuring&&shared.length&&world?.entities&&!lookup)countWorkMetric(world,'shared.lookupFallbacks');
- const helper=lookup?lookup.helper:shared.length&&world?.entities?.find(other=>{if(measuring){countWorkMetric(world,'experience.shared.entitiesVisited');countWorkMetric(world,'shared.fallbackEntitiesVisited');}return other.hp>0&&Math.hypot(e.x-other.x,e.y-other.y)<=8&&shared.some(row=>row.targetKey===`${world.plane||'mortal'}:${other.id}`);});
- if(measuring&&helper)countWorkMetric(world,'experience.shared.hits');
+ const cultivation=cultivationBonus(e,day,world,active,measuring);
  const vow=p?.traits?.find(t=>t.id==='seal_vow'),resonance=p?.traits?.find(t=>t.id==='demon_sword_resonance');const nearVow=vow&&Math.hypot(e.x-vow.anchorX,e.y-vow.anchorY)<=6;const held=resonance&&(e.artifacts||[]).some(a=>(typeof a==='object'?a.id:a)===resonance.artifactId);
- return {cultivation:(helper?.04:0)+(active('breakthrough_echo')? .05:0)-(active('meridian_damage')?.08:0),hp:(active('tempered_bones')?.06:0)-(active('wounded_insight')?.05:0)+(nearVow?.08:0)-(active('sword_blight')?.12:0)-(active('meridian_damage')?.10:0)-(active('site_wound')?.06:0),power:(active('wounded_insight')?.04:0)+(active('sword_review')&&(e.dao?.path?.key||e.dao)==='sword'?.04:0)+(held?.12:0)+(active('sword_heart')&&(e.dao?.path?.key||e.dao)==='sword'?.06:0),pollution:active('pollution_restraint')?-.15:0,breakthrough:(active('alchemy_guard')?.02:0)-(active('dusty_mind')?.015:0)+(vow?.01:0)+(active('sword_heart')&&(e.dao?.path?.key||e.dao)==='sword'?.01:0),risk:active('risk_fear')?-.2:active('risk_resolve')?.15:0,retreat:active('risk_fear')?.05:0};
+ return {cultivation,hp:(active('tempered_bones')?.06:0)-(active('wounded_insight')?.05:0)+(nearVow?.08:0)-(active('sword_blight')?.12:0)-(active('meridian_damage')?.10:0)-(active('site_wound')?.06:0),power:(active('wounded_insight')?.04:0)+(active('sword_review')&&(e.dao?.path?.key||e.dao)==='sword'?.04:0)+(held?.12:0)+(active('sword_heart')&&(e.dao?.path?.key||e.dao)==='sword'?.06:0),pollution:active('pollution_restraint')?-.15:0,breakthrough:(active('alchemy_guard')?.02:0)-(active('dusty_mind')?.015:0)+(vow?.01:0)+(active('sword_heart')&&(e.dao?.path?.key||e.dao)==='sword'?.01:0),risk:active('risk_fear')?-.2:active('risk_resolve')?.15:0,retreat:active('risk_fear')?.05:0};
 }
 
 // A bounded preference only: callers retain all eligibility, reachability and payment checks.
