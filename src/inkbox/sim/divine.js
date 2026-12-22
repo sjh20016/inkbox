@@ -13,7 +13,7 @@ import { isMortalHuman } from '../core/demographics.js';
 import { canAccess } from '../core/mapAccess.js';
 import { recordSectDisciple, affiliateSectResident } from './sectEconomy.js';
 import { clamp } from '../core/noise.js';
-import { MANUALS, FORBIDDEN_TECHNIQUES, narrate } from '../core/lore.js';
+import { MANUALS, FORBIDDEN_TECHNIQUES } from '../core/lore.js';
 import { ELEMENTS } from '../core/cultivation.js';
 import { awaken, attemptBreakthrough, ascend, placeName, addKarma } from './cultivation.js';
 import { plantSite, playerOpportunityLimitReached, PLAYER_OPPORTUNITY_LIMIT } from './sites.js';
@@ -247,7 +247,7 @@ export function foundSectAt(world, x, y, radius, rng) {
   return `【${sect.name}】开山立派，${founder.name}为开山祖师`;
 }
 
-/** 降禁术：把一部禁术塞给范围内境界最高的人，从此为正道所不容 */
+/** 降禁术：把一部禁术传给范围内境界最高的合格修士 */
 export function grantForbidden(world, x, y, radius, rng) {
   const target = near(world, x, y, radius)
     .filter((e) => (e.level || 0) >= 15 && e.hp > 0 && !e.forbidden)
@@ -256,45 +256,10 @@ export function grantForbidden(world, x, y, radius, rng) {
   const tech = FORBIDDEN_TECHNIQUES[Math.floor(rng() * FORBIDDEN_TECHNIQUES.length)];
   target.forbidden = tech.name;
 
-  // ── 后果必须与**后台自动路径**逐项一致 ────────────────────────────
-  // ⚠️ 2026-09-22 之前，这里**只有** `forbidden` 赋值 + 一行编年史，
-  //    而 `worldEvents.js:160-163,170` 的同名事件另有 4 项后果
-  //    （污染 / 修为 / 因果 / 25% 引来追杀）。
-  //    ⇒ **玩家主动按下的干预，效果严格弱于世界自己随机发生的那一次**，
-  //      而这个按钮正是 `PLAYER_GUIDE.md:65` 承诺「你轻拨一次因果，
-  //      可能被当事人记三十年」的那个。玩家按下最戏剧性的干预，
-  //      只得到一个 toast——这不是「效果偏弱」，是**机械上等于空操作**。
-  //    现在两边逐项对齐，数值**不另调**：同样 +12 污染、level×18 修为、
-  //    +6 因果、25% 追杀、扣 30% 血。
-  // ⚠️ 这里用的 `rng` 是**界面随机流**（`main.js:116` `mulberry32(12345)`），
-  //    **不是** `Life.rng` ⇒ 加一次抽签**不违反铁律 1**（不动主随机流）。
-  // ⚠️ 代价要说清楚：这会让玩家的按钮**真的能杀人**（追杀扣 30% 血）。
-  //    但那正是「轻拨因果有代价」的意思，且与后台路径同源，不是新增机制。
   target.pollution = clamp(target.pollution + 12, 0, 100);
   target.exp += (target.level || 1) * 18;
   addKarma(world, target, 6, `修习${tech.name}`);
-
-  // ⚠️ 编年史文本**必须走与后台路径同一个模板池**（`worldEvents.js:165`）。
-  //    原先这里是一句写死的字符串，与池里那条 `'【{name}】修习{technique}，{sign}。…'`
-  //    只差一对【】——**不报错、只是所有别的编年史行都带【】而它不带**。
-  //    这正是本项目故障类 1/3 的样子：字段存在、函数返回干净、只有读数上静静地不一样。
-  //    走 `narrate()` 会多抽一次签，但这里用的是**界面随机流**（见上），不动 `Life.rng`。
-  world.record(
-    narrate(rng, 'forbidden', { name: target.name, technique: tech.name, sign: tech.sign }),
-    'forbidden',
-    target,
-  );
-
-  // 后果：正道追杀（与 `worldEvents.js:170` 同一个 25%）
-  if (rng() < 0.25) {
-    const hunter = world.entities.find(
-      (o) => o !== target && (o.level || 0) >= (target.level || 0) + 3 && !o.forbidden,
-    );
-    if (hunter) {
-      target.hp -= target.maxHp * 0.3;
-      world.record(`${hunter.name} 闻讯追至，与【${target.name}】交手。`, 'forbidden', [hunter, target]);
-    }
-  }
+  world.record(`【${target.name}】修习${tech.name}，${tech.sign}。`, 'forbidden', target);
 
   return `${target.name}修得禁术「${tech.name}」`;
 }

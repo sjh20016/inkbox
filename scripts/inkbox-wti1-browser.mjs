@@ -31,13 +31,23 @@ async function mapClick(x,y){await js(`inkbox.camera.focusOn(${x},${y},{zoom:7,d
 async function put(form,x,y){await choose(form);const before=(await facts()).units.length;await click('#inkWanlingReady');await mapClick(x,y);const s=await facts(),u=s.units.at(-1);check(`one real placement ${form}`,s.units.length===before+1&&u.form===form&&Math.hypot(u.x-x,u.y-y)<3&&await js(`return inkbox.toast.includes('真实 ID ${u?.id}');`),{unit:u,toast:await js('return inkbox.toast;')});return u;}
 async function importFile(file,expected){await click('#inkBtnImport');const doc=await b.cdp.send('DOM.getDocument'),input=await b.cdp.send('DOM.querySelector',{nodeId:doc.root.nodeId,selector:'#inkImportFile'});await b.cdp.send('DOM.setFileInputFiles',{nodeId:input.nodeId,files:[file]});await new Promise(r=>setTimeout(r,200));await confirm();check('native import settles',await b.waitFor(`return !inkbox.qol.isBusy('inkBtnImport')&&(${expected});`,{timeoutMs:30000}));await js('inkbox.setSpeed(0);return true;');}
 async function persistence(action){const selector=action==='save'?'#inkBtnSave':'#inkBtnLoad';if(!await js(`return document.querySelector(${JSON.stringify(selector)}).getClientRects().length>0;`))await click('[aria-controls="r1Settings"]');await click(selector);await confirm();check(`native ${action} completes`,await b.waitFor(`return !inkbox.qol.isBusy('${selector.slice(1)}')&&inkbox.toast.includes('${action==='save'?'已存档':'已读取'}');`,{timeoutMs:30000}));if(await js('return !document.querySelector("#r1Settings").hidden;'))await click('#r1Settings header button');}
-async function rightOpen(){if(await js('return innerWidth<=1080;'))await click('#inkExperienceOpen');await click('#r1VolumeTab-yi');await new Promise(r=>setTimeout(r,400));if(!await js('return document.querySelector("#inkWanling details").open;'))await click('#inkWanling summary');}
+async function openDirectory(){
+  if(await js('return !document.querySelector("#r1VolumeTab-place").getClientRects().length;'))await click('#inkExperienceOpen');
+  await click('#r1VolumeTab-place');
+  const directory='.r1-observation-disclosure:has(#inkTransitPanel)';
+  if(!await js('return document.querySelector("'+directory+'").open;'))await click(directory+' > summary');
+}
+async function rightOpen(){
+  await openDirectory();
+  if(!await js('return document.querySelector("#inkWanling details").open;'))await click('#inkWanling summary');
+}
 async function closeInspect(){if(await js('return document.querySelector("#inkInspect").classList.contains("on");'))await click('#inkInspectClose');}
 try {
   b=await launch({url,browser:findEdge(),width:1366,height:768,gpu:true});
   check('ordinary product boots',await b.waitFor('return !!window.inkbox?.world&&!!inkbox.wanlingSelection;',{timeoutMs:45000}));
   await click('#inkCreationMenu [data-action="open-create"]');await value('#inkCreationMenu input[aria-label="世界种子"]',673231,'input');await click('#inkCreationMenu form button[type="submit"]');await confirm();await js('inkbox.setSpeed(0);return true;');
   check('native ordinary creation uses worldgen',await js('return inkbox.world.seed===673231&&!document.querySelector("#inkCreationMenu").classList.contains("on");'));
+  check('ordinary worlds have no dispatch forms or empty transit shelf',await js('return document.querySelector("#inkTransitPanel").hidden&&!document.querySelector("#inkTransitPanel form");'));
   await click('.r1-shelf-head button');
   const land=await js(`const w=inkbox.world,{accessBounds}=await import('./src/inkbox/core/mapAccess.js'),r=accessBounds(w);let best=null,bd=Infinity;for(let y=r.y0+10;y<r.y1-10;y++)for(let x=r.x0+10;x<r.x1-28;x++){if(![0,6,12,18].every(dx=>w.isWalkable(w.idx(x+dx,y))&&w.water[w.idx(x+dx,y)]<.0015&&w.veg[w.idx(x+dx,y)]>.3))continue;const d=(x-w.w/2)**2+(y-w.h/2)**2;if(d<bd){bd=d;best={x,y};}}return best;`);
   check('ordinary world has legal grassland',land,land);
@@ -75,23 +85,25 @@ try {
   await rightOpen();for(const form of ['deer','wolf','tiangou']){await click(`[data-wanling-id="${placed[form].id}"]`);check(`codex inspects real ${form}`,await js(`return document.querySelector('.wanling-card').innerText.includes('ID ${placed[form].id}');`));}
   await click(`[data-wanling-id="${placed.dangkang.id}"]`);await click(`[data-wanling-remove="${placed.dangkang.id}"]`);check('codex withdrawal removes actual influence',!await js(`return inkbox.world.wanling.units.some(u=>u.id===${placed.dangkang.id});`));
   await click('#inkTransitPanel summary');await click('[data-transit-edit="cut"]');
-  await value('#inkTransitPanel form[data-kind="cargo"] [name="fromVillageId"]',1);await value('#inkTransitPanel form[data-kind="cargo"] [name="toVillageId"]',2);await click('#inkTransitPanel form[data-kind="cargo"] button[type="submit"]');
-  await value('#inkTransitPanel form[data-kind="person"] [name="actorId"]',fixture.metadata.actors.flier);await value('#inkTransitPanel form[data-kind="person"] [name="toVillageId"]',2);await click('#inkTransitPanel form[data-kind="person"] button[type="submit"]');
-  const dispatched=await facts();check('native dispatch reserves actual food and cancels old DAO job',dispatched.transit.journeys.length===2&&dispatched.transit.ledger.loaded===24&&dispatched.wanling.jobs.some(j=>j.actorId===fixture.metadata.actors.flier&&j.stage==='done'&&j.summary.includes('山海通衢')),dispatched.transit);
+  check('compatibility fixture seeds cargo and flight',await js(`const {requestCargoJourney,requestPersonJourney}=await import('./src/inkbox/sim/transit.js');
+    const w=inkbox.world;
+    return inkbox.dispatchTransit(()=>requestCargoJourney(w,{fromVillageId:1,toVillageId:2,food:24})).ok
+      && inkbox.dispatchTransit(()=>requestPersonJourney(w,{actorId:${fixture.metadata.actors.flier},toVillageId:2})).ok;`));
+  const dispatched=await facts();check('legacy fixture reserves actual food and cancels old DAO job',dispatched.transit.journeys.length===2&&dispatched.transit.ledger.loaded===24&&dispatched.wanling.jobs.some(j=>j.actorId===fixture.metadata.actors.flier&&j.stage==='done'&&j.summary.includes('山海通衢')),dispatched.transit);
   for(let i=0;i<22;i++){const s=await facts();if(s.transit.journeys[0].legMode==='water')break;await advance(1);}
   const atSea=await facts();check('same payload contains a laden ship and active real flight',atSea.transit.journeys[0].legMode==='water'&&atSea.transit.journeys[0].cargo.food===24&&atSea.transit.journeys[1].status==='active'&&atSea.transit.journeys[1].legMode==='air',atSea.transit);
   await click('#r1CanvasView button[title="进入立体沙盘，保留当前世界"]');check('Three joint view keeps the same people and cargos',await b.waitFor('return inkbox.render3d?.active;',{timeoutMs:45000})&&JSON.stringify((await facts()).transit)===JSON.stringify(atSea.transit));
   await choose('tiangou');check('spatial tool has pointer priority over transit badges',await js('return [...document.querySelectorAll(".transit-map-mark:not([hidden])")].every(e=>getComputedStyle(e).pointerEvents==="none");'));await click('#inkWanlingReady');
   await rightOpen();await shot('03-three-joint-world');
   for(const plane of ['upper','nether','mortal']){await click(`[data-realm-plane="${plane}"]`);await choose('tiangou');check(`placement notice in ${plane}`,await js(`return document.querySelector('#inkWanlingQuickStatus').innerText.${plane==='mortal'?'includes("单击")':'includes("凡界")'};`));}
-  await click('#inkWanlingReady');await click('[data-transit-edit="dam"]');await advance(1);
+  await click('#inkWanlingReady');await openDirectory();await click('[data-transit-edit="dam"]');await advance(1);
   const blocked=await facts();check('real dam blocks loaded ship',blocked.transit.journeys[0].status==='blocked'&&blocked.transit.journeys[0].cargo.food===24&&blocked.transit.ledger.delivered===0,blocked.transit);
   await persistence('save');const saved=await facts();await persistence('load');const loaded=await facts();
   check('compressed joint reload retains both exact versioned blocks',JSON.stringify(saved.wanling)===JSON.stringify(loaded.wanling)&&JSON.stringify(saved.transit)===JSON.stringify(loaded.transit)&&saved.people.map(e=>e.id).join()===loaded.people.map(e=>e.id).join());
   await shot('04-joint-save-blocked');
   await click('#inkSpeedBar [data-speed="5"]');await new Promise(r=>setTimeout(r,700));await click('#inkSpeedBar [data-speed="0"]');
   const fast=await facts();check('native x20 advances real time while loaded ship remains blocked',fast.day>loaded.day+10&&fast.transit.journeys[0].status==='blocked'&&fast.transit.journeys[0].cargo.food===24&&fast.transit.ledger.delivered===0,{startDay:loaded.day,endDay:fast.day,ship:fast.transit.journeys[0]});
-  await click('[data-transit-edit="reopen"]');for(let i=0;i<180&&(await facts()).transit.journeys[0].status!=='arrived';i++)await advance(1);
+  await openDirectory();await click('[data-transit-edit="reopen"]');for(let i=0;i<180&&(await facts()).transit.journeys[0].status!=='arrived';i++)await advance(1);
   const arrived=await facts();check('original ship and flight arrive with one actual delivery',arrived.transit.journeys[0].status==='arrived'&&arrived.transit.journeys[1].status==='arrived'&&arrived.transit.ledger.delivered===24&&arrived.transit.journeys[0].cargo.food===0,arrived.transit);
   await advance(Math.max(0,220-Math.floor(arrived.day)));const repeated=await facts();report.repeatedActions=repeated.wanling.jobs.filter(j=>[fixture.metadata.actors.healer,fixture.metadata.actors.talisman].includes(j.actorId));
   for(const [kind,id,word]of [['alchemy',fixture.metadata.actors.healer,'疗伤'],['talisman',fixture.metadata.actors.talisman,'护村符']])check(`same ${kind} actually completes twice`,repeated.wanling.jobs.filter(j=>j.actorId===id&&j.stage==='done'&&j.summary.includes(word)).length>=2,report.repeatedActions);

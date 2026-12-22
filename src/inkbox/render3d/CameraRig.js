@@ -56,6 +56,16 @@ export class CameraRig {
     if (b) { x = Math.max(b.x0, Math.min(b.x1, x)); y = Math.max(b.y0, Math.min(b.y1, y)); }
     const p = this.coordinates.worldToRender(x, y, elevation);
     this.focus = { from: this.controls.target.clone(), to: new THREE.Vector3(p.x, p.y, p.z), elapsed: 0, duration: Math.max(0.01, options.duration ?? 0.6) };
+    // A close observation can request a legible minimum scale. Never zoom
+    // a closer camera out or compete with an in-progress map expansion.
+    if (options.minPixelsPerTile > 0 && this.height > 0 && !this.accessTransition) {
+      const zoom = Math.min(this.controls.maxZoom,
+        options.minPixelsPerTile * (this.camera.top - this.camera.bottom) / this.height);
+      if (zoom > this.camera.zoom) {
+        this.focus.fromZoom = this.camera.zoom;
+        this.focus.toZoom = zoom;
+      }
+    }
   }
   accessZoom(bounds = this.accessBounds) {
     return bounds ? 1 / Math.max((bounds.x1 - bounds.x0 + 1) / this.dimensions.w,
@@ -114,6 +124,11 @@ export class CameraRig {
       const f = this.focus; f.elapsed += dt;
       const t = Math.min(1, f.elapsed / f.duration), next = f.from.clone().lerp(f.to, 1 - (1 - t) ** 3);
       this.camera.position.add(next.clone().sub(this.controls.target)); this.controls.target.copy(next);
+      if (this.accessTransition) delete f.toZoom;
+      if (f.toZoom != null) {
+        this.camera.zoom = f.fromZoom + (f.toZoom - f.fromZoom) * (1 - (1 - t) ** 3);
+        this.camera.updateProjectionMatrix();
+      }
       if (t === 1) this.focus = null;
     }
     this.controls.update();

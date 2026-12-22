@@ -5,7 +5,8 @@ import { createCombatObservationRuntime, combatPointVisible } from '../src/inkbo
 import { PresentationStage } from '../src/inkbox/render/presentationStage.js';
 import { serializeWorld, deserializeWorld } from '../src/inkbox/io/save.js';
 import { runtimeEventStats } from '../src/inkbox/core/runtimeEvents.js';
-import { Life, MERCY, MERCY_SEED_KEY } from '../src/inkbox/sim/life.js';
+import { isWanlingHostile } from '../src/inkbox/world/wanlingInfluence.js';
+import { Life, MERCY, MERCY_SEED_KEY, pairNearbyFeuds } from '../src/inkbox/sim/life.js';
 import { mulberry32 } from '../src/inkbox/core/noise.js';
 import { advanceWorld } from '../src/inkbox/sim/advance.js';
 import { accessBounds } from '../src/inkbox/core/mapAccess.js';
@@ -111,7 +112,7 @@ check('正式上界推进确认离世：根日期令牌与缺失气血事实一�
   for(let n=0;n<15;n++)advanceWorld(f.world,1,{life:f.life,upperLife:f.upperLife,rng:f.ecoRng,state:f.state});
   const vm=buildCharacterViewModel(f.world,token);assert(vm);assert.equal(vm.identity.status,'dead');assert.equal(vm.health.hp,null);assert.equal(vm.health.maxHp,null);assert.equal(vm.health.state,'unknown');
 });
-check('灵兽寻敌复用原格网顺序、五格边界和即时安抚',()=>{
+check('灵兽生态仍响应安抚和过期，种类与五格边界不再导致人物交战',()=>{
   const person = {id:1,sp:'human',x:11,y:8,hp:10};
   const outside = {id:2,sp:'beast',form:'qiongqi',x:5.999,y:8,hp:10};
   const edge = {...outside,id:3,x:6};
@@ -122,22 +123,18 @@ check('灵兽寻敌复用原格网顺序、五格边界和即时安抚',()=>{
   const calming = {kind:'calm',sourceId:source.id,targetId:edge.id,radius:0.2,value:1,untilDay:9};
   const world = {seed:1,day:8,entities:[person,outside,edge,next,source],sites:[],
     wanling:{get effects(){visits++;return [calming];}}};
-  const life = new Life(world,()=>0);
-  life.rebuildGrid();
-  assert.equal(life.findEnemy(person,9),next);
-  assert.equal(visits,2,'only the two in-range beasts query calm');
-  assert.equal(life.findEnemy(edge,9),null,'calm applies in the reverse direction');
-  source.hp = 0;
-  assert.equal(life.findEnemy(person,9),edge,'source death takes effect on the same day');
-  assert.equal(life.findEnemy(edge,9),person);
-  edge.restUntil = 9;
-  assert.equal(life.findEnemy(person,9),next);
-  assert.equal(life.findEnemy(edge,9),null);
-  source.hp = 10;
-  world.day = 9;
-  assert.equal(life.findEnemy(person,9),edge,'expiry and recovery take effect at their boundary');
+  person.relations=new Map([[edge.id,{type:'rival',score:-50}]]);
+  assert.equal(pairNearbyFeuds(world),null);
+  assert.equal(visits,0,'no calm queries or aggro between adjacent strangers');
+  assert.equal(isWanlingHostile(world,edge,person),false);
+  assert.equal(isWanlingHostile(world,next,person),true);
+  assert.equal(visits,2,'only explicit ecology decisions use calm');
+  source.hp=0;
+  assert.equal(isWanlingHostile(world,edge,person),true,'source death takes effect on the same day');
+  assert.equal(pairNearbyFeuds(world),null);
+  source.hp=10; world.day=9;
+  assert.equal(isWanlingHostile(world,edge,person),true,'calm expires at boundary');
   world.entities.splice(world.entities.indexOf(edge),1);
-  life.rebuildGrid();
-  assert.equal(life.findEnemy(person,9),next);
+  assert.equal(pairNearbyFeuds(world),null);
 });
 console.log(`G22 runtime: ${checks} groups passed`);

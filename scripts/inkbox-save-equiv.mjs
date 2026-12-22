@@ -728,6 +728,18 @@ world.artifactLog.netherOut = 5;
 // 直接查返回对象的话，`X: undefined` 这种写法 `hasOwnProperty` 为 true、
 // 看着「写了」，但 `JSON.stringify` 会把它整个丢掉，落盘后键就没了。
 // 查 JSON 之后的形状才能同时抓住「没写」与「写成 undefined」两种。
+// Nature is lazy. The save format always supplies an empty block, even
+// in runs with no natural event. Verify that case before materializing it
+// for the bidirectional World key checks below.
+const { natureState, snapshotNature } = await import('../src/inkbox/sim/nature.js');
+if (!world.nature) {
+  const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const lazyPayload = serializeWorld(world);
+  check('未触发天灾时显式保存空自然事件且不修改原世界',
+    !Object.hasOwn(world, 'nature') && equal(lazyPayload.nature, snapshotNature(world)) &&
+    equal(snapshotNature(deserializeWorld(lazyPayload)), lazyPayload.nature));
+}
+natureState(world);
 const payload = serializeWorld(world);
 const payloadJson = JSON.parse(JSON.stringify(payload));
 const bytes = JSON.stringify(payload).length;
@@ -843,7 +855,7 @@ for (const k of Object.keys(payload)) {
   const scalar = va === null || typeof va !== 'object';
   const same = scalar ? va === vb : JSON.stringify(va) === JSON.stringify(vb);
   if (!same) {
-    worldDiff.push(`${k}: 左 ${JSON.stringify(va).slice(0, 50)} ≠ 右 ${JSON.stringify(vb).slice(0, 50)}`);
+    worldDiff.push(`${k}: 左 ${String(JSON.stringify(va)).slice(0, 50)} ≠ 右 ${String(JSON.stringify(vb)).slice(0, 50)}`);
   }
 }
 const invalidFieldMappings = [...WORLD_FIELD_MAPPINGS].filter(([payloadKey, entry]) =>

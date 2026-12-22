@@ -1,10 +1,8 @@
-import { mechanismState, worldDay, catalogValue, operationTitle, fieldTitle, interactionCost } from './mingpuFacts.js';
+import { mechanismState, worldDay, catalogValue, interactionCost } from './mingpuFacts.js';
 import { createBiographyTimeline } from './biographyTimelineView.js';
 import { renderStoryCards } from '../../storyCardsView.js';
 
-const TABS = [['history','生平'],['fate','档案'],['practice','修持'],['bonds','因缘'],['edit','改命']];
-const FIELDS = [['physique','体质','physiques'],['hexagram','本命卦','hexagrams'],['personality','性格','personalities'],['hobbies','杂趣','hobbies']];
-const MULTI = new Set(['personality','hobbies']);
+const TABS = [['history','生平'],['fate','档案'],['practice','修持'],['bonds','因缘']];
 const describe = value => value == null ? '未载' : catalogValue(value);
 
 export function createMingpuView(root, { request, projection, onAction } = {}) {
@@ -32,8 +30,8 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
  const body=el('div',undefined,'g1-mingpu__body'),notice=el('p',undefined,'g1-mingpu__notice');
  notice.setAttribute('role','status');
  const pages={},buttons={};
- let vm=null,open=false,active='history',draft=null,catalog=null,operations=[],preview=null;
- let serial=0,busy=false,authority='player',opener=null,storyRequest=0,storyBusy=false;
+ let vm=null,open=false,active='history';
+ let serial=0,opener=null,storyRequest=0,storyBusy=false;
  const storyArea=el('details',undefined,'g1-mingpu__stories');
  const storyContent=el('div'),storyNotice=el('p');
  const timeline=createBiographyTimeline(doc,{onNavigate:entryKey=>send({type:'biography-navigate',entryKey,reading:readingState()})});
@@ -97,7 +95,6 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
  }
  function show(id,force=false){
    if(!pages[id] || (active===id && !force))return;
-   if(active==='edit' && id!=='edit'){serial++;busy=false;draft=catalog=preview=null;operations=[];}
    active=id;
    for(const [key,page] of Object.entries(pages)){
      page.hidden=key!==id;
@@ -107,7 +104,6 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
    body.scrollTop=0;
    notice.textContent='';
    if(id==='history')refreshTimeline();
-   else if(id==='edit')paintEdit();
    else paintSection(id);
  }
  function close(restoreFocus=false){
@@ -115,8 +111,6 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
    open=false;
    shell.hidden=true;
    root.classList?.remove('g1-mingpu-host');
-   draft=catalog=preview=null;
-   operations=[];
    serial++;
    storyRequest++;
    storyBusy=false;
@@ -128,18 +122,6 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
    if(restoreFocus)(opener?.isConnected ? opener : root.querySelector?.('[data-g1-action="expand"]'))?.focus();
    opener=null;
    return true;
- }
- async function call(type){
-   if(!request||busy||!vm)return null;
-   busy=true;
-   const generation=serial;
-   try{
-     const result=await send({type,draft,operations,authority});
-     if(generation!==serial)return null;
-     notice.textContent=result?.message||result?.reason||(result?.ok?'已完成':'操作未完成');
-     return result;
-   }catch(error){if(generation===serial)notice.textContent=error.message;return null;}
-   finally{if(generation===serial)busy=false;}
  }
  function pairs(parent,rows){
    const dl=el('dl');
@@ -174,6 +156,25 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
        page.append(article);
      }
      if(vm.permissions.canExport)page.append(button('导出生平',()=>onAction?.({type:'export',targetKey:vm.identity.key})));
+     if(request && m.canEnableWanxiang){
+       const enable=button('启用万象塑命 Alpha',async()=>{
+         if(!open || active!=='fate' || !page.contains(enable))return;
+         const generation=serial;
+         enable.disabled=true;
+         try{
+           const result=await send({type:'enable'});
+           if(generation!==serial || active!=='fate')return;
+           if(result?.ok){
+             paintSection('fate');
+             buttons.fate.focus();
+           }
+           notice.textContent=result?.message||result?.reason||(result?.ok?'万象已启用':'当前无法启用万象');
+         } catch(error){
+           if(generation===serial && active==='fate')notice.textContent=error.message;
+         } finally{enable.disabled=false;}
+       });
+       page.append(enable);
+     }
    }else if(id==='practice'){
      block(page,'修炼现况',m.cultivation);
      block(page,'真实功法',m.techniques.map((item,i)=>[i===0?'主修':'辅修',item.name]));
@@ -204,42 +205,6 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
      block(page,'遗传来源',m.dna ? [['双亲遗传',m.dna]] : []);
    }
  }
- function paintEdit(){const page=pages.edit;page.replaceChildren();const m=readSection('edit') || {};
- for (const edict of m.edicts || []) {
-   const control=button(edict.title,()=>onAction?.({type:'edict',targetKey:vm.identity.key,edictId:edict.id}));
-   control.dataset.g1Action='edict';control.dataset.edictId=edict.id;
-   control.disabled=!edict.enabled;
-   page.append(el('p',edict.description));
-   if (edict.disabledReason) page.append(el('small',edict.disabledReason));
-   page.append(control);
- }
- page.append(el('p','常规改命仅改变命格身份与基础禀赋。草稿以最新世界事实预览；相关字段变化须重新读取。天道敕改为独立操作，保留来源，不伪造自然治疗或传承资格。'));
- if(!m.enabled){page.append(button('启用万象塑命 Alpha',async()=>{const r=await call('enable');if(r?.ok){notice.textContent='已启用；请读取人物草稿';paintEdit();}}));return;}
- page.append(button('读取 / 刷新草稿',async()=>{const r=await call('begin');if(r?.ok){draft=r.draft;catalog=r.catalog;authority='player';operations=[];preview=null;paintEdit();}}));
- if(!draft){page.append(el('p','尚未建立草稿'));return;}
- const category=el('select'),search=el('input'),library=el('div',undefined,'g1-mingpu__library');search.type='search';search.placeholder='搜索词条';search.setAttribute('aria-label','搜索词条');category.setAttribute('aria-label','词条类别');
- for(const [field,label] of FIELDS){const o=el('option',label);o.value=field;category.append(o);}
- function add(field,value,op='set'){authority='player';if(operations.some(x=>x.op==='decree'))operations=[];if(MULTI.has(field)){let values=operations.filter(x=>x.field===field).at(-1)?.value||draft.profile[field]||[];values=values.map(x=>({id:x.id})).filter(x=>x.id!==value?.id);if(op!=='remove')values.push({id:value.id});operations=operations.filter(x=>x.field!==field);operations.push({op:'set',field,value:values});}else operations.push({op:'set',field,value});preview=null;renderDiff();renderRemovals();}
- function populate(){library.replaceChildren();const [field,,catalog]=FIELDS.find(x=>x[0]===category.value)||FIELDS[0];for(const e of (catalog?.[catalog]||[]).filter(x=>(catalog!=='experienceTraits'||(field==='traits'?['persistent','trait','special'].includes(x.category):x.category===(field==='states'?'state':'bond')))&&`${x.name} ${x.id} ${x.effectText||''}`.toLowerCase().includes((search.value||'').toLowerCase()))){const a=el('article');a.append(el('strong',e.name),el('p',describe(e.effectText||e.effect||e.description)),el('small',`效果接线：${e.implementation||'待核对'} · ${[e.limit,e.inheritance,e.exit,e.source,e.conditionalEffects?.map(c=>c.condition).join('、')].filter(Boolean).join(' · ')}`));const locked=e.editable===false;const b=button(locked?'尚未接入':MULTI.has(field)?'加入草稿':'替换草稿',()=>{const value={id:e.id};add(field,value,MULTI.has(field)?'add':'set');});b.disabled=locked;a.append(b);library.append(a);}}
- category.addEventListener('change',populate);search.addEventListener('input',populate);page.append(category,search,library);
- const removals=el('div');function renderRemovals(){removals.replaceChildren(el('h3','草稿当前条目 · 可移除后替换'));const profile=structuredClone(draft.profile);for(const o of operations){if(o.op==='decree')continue;if(o.op==='set')profile[o.field]=o.value;else if(o.op==='add'){profile[o.field]=profile[o.field].filter(x=>x.id!==o.value.id);profile[o.field].push(o.value);}else profile[o.field]=profile[o.field].filter(x=>x.id!==o.id);}for(const [field,label]of FIELDS){const values=MULTI.has(field)?profile[field]||[]:profile[field]?[profile[field]]:[];for(const x of values)removals.append(button(`移除${label}：${describe(x)}`,()=>add(field,MULTI.has(field)?x:null,MULTI.has(field)?'remove':'set')));}}page.append(removals);
- const attributeBox=el('div');attributeBox.append(el('h3','基础禀赋'));
- const attrs={};for(const [key,label]of [['bone','根骨'],['comprehension','悟性'],['perception','神识']]){const input=el('input');input.type='number';input.min='0';input.max='100';input.value=String(draft.profile?.attributes?.[key]??50);input.setAttribute('aria-label',label);attrs[key]=input;attributeBox.append(el('label',label),input);}
- attributeBox.append(button('加入属性草稿',()=>add('attributes',Object.fromEntries(Object.entries(attrs).map(([k,v])=>[k,Number(v.value)])))));
- const roots=el('div');roots.append(el('h3','灵根通道'));const channels=[];for(const [id,label]of [['metal','金'],['wood','木'],['water','水'],['fire','火'],['earth','土']]){const check=el('input');check.type='checkbox';check.checked=draft.profile?.root?.elements?.includes(id)||false;channels.push([id,check]);const labelEl=el('label',label);labelEl.append(check);roots.append(labelEl);}
- const rootPurity=el('input');rootPurity.type='number';rootPurity.min='0';rootPurity.max='100';rootPurity.value=String(draft.profile?.root?.purity??50);rootPurity.setAttribute('aria-label','灵根纯度');roots.append(rootPurity,button('加入灵根草稿',()=>add('root',{elements:channels.filter(([,c])=>c.checked).map(([id])=>id),purity:Number(rootPurity.value),natural:false,heavenly:false})));page.append(attributeBox,roots);
- const decree=el('fieldset');decree.append(el('legend','天道敕改 · 自由观世'),el('p','无需统一天机费用。敕改不会增加自然治疗次数或伪造修行经历；仍需预览并提交。'));
- function command(op){authority='decree';operations=[{op:'decree',...op}];preview=null;renderDiff();}
- if(['yin_block','yang_block'].includes(draft.profile.physique?.id))decree.append(button('敕令开脉',()=>command({action:'open_meridians'})));
- for(const state of draft.profile.states||[])decree.append(button(`敕令洗去：${describe(state)}`,()=>command({action:'remove_state',id:state.id})));
- for(const blood of draft.profile.bloodlines||[])decree.append(button(`敕令${blood.latent?'显化':'潜隐'}：${describe(blood)}`,()=>command({action:'set_bloodline_visibility',id:blood.id,latent:!blood.latent})));
- const grant=el('select');grant.setAttribute('aria-label','敕赐血脉');for(const row of catalog?.bloodlines||[]){const option=el('option',row.name);option.value=row.id;grant.append(option);}
- decree.append(grant,button('敕赐初阶血脉',()=>{if(grant.value)command({action:'grant_bloodline',id:grant.value,grade:1,purity:50,latent:false});}));page.append(decree);
- const diff=el('div',undefined,'g1-mingpu__diff'),actions=el('div',undefined,'g1-mingpu__actions');
- const commit=button('提交改命',async()=>{if(!preview?.ok||!operations.length||busy)return;commit.disabled=true;const r=await call('commit');if(r?.ok){draft=null;operations=[];preview=null;paintEdit();}else{preview=null;renderDiff();}});
- function renderDiff(){diff.replaceChildren(el('h3',`${authority==='decree'?'天道敕改':'常规改命'}草稿 · ${operations.length} 项变化`));for(const o of operations)diff.append(el('p',operationTitle(o,catalog)));if(preview?.ok)for(const row of preview.diff||[])pairs(diff,[[fieldTitle(row.field),`${catalogValue(row.before,catalog)} → ${catalogValue(row.after,catalog)}`]]);if(preview)diff.append(el('p',preview.ok?`校验通过 · 代价 ${describe(preview.cost??'以提交回执为准')}`:`无法提交：${preview.reason||describe(preview.errors)}`));commit.disabled=!preview?.ok||!operations.length;}
- actions.append(button('撤销草稿更改',()=>{operations=[];preview=null;renderDiff();renderRemovals();}),button('预览并校验',async()=>{if(!operations.length)return;preview=await call('preview');renderDiff();}),commit);page.append(diff,actions);populate();renderDiff();renderRemovals();
- }
  return {
    open(section='history',state=null){
      if(!vm)return;
@@ -250,7 +215,8 @@ export function createMingpuView(root, { request, projection, onAction } = {}) {
      root.classList?.add('g1-mingpu-host');
      title.textContent=vm.identity.name+' · 命簿';
      subtitle.textContent=[vm.header?.realm,vm.location].filter(Boolean).join(' · ');
-     show(state?.active || section,true);
+     const requested=state?.active || section;
+     show(requested==='edit'?'fate':Object.hasOwn(pages,requested)?requested:'history',true);
      if(state){
        timeline.restore(state.timeline);
        storyArea.open=!!state.storyOpen;

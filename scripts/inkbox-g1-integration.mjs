@@ -192,10 +192,12 @@ check('actual retained DOM command rejects replaced identity and World without t
   const { world, entity } = fixture(865), { sb } = host(world), key = 'mortal:' + entity.id;
   sb.g1.open(key);
   actions(panel,'archive')[0].click();
-  match(panel,node=>node.getAttribute('role')==='tab' && node.textContent==='改命')[0].click();
-  const oldEdict = actions(panel, 'edict')[0];
+  const oldEnable = match(panel, node => node.tagName === 'BUTTON' && node.textContent === '启用万象塑命 Alpha')[0];
+  const oldWatchForIdentity = actions(panel, 'watch')[0];
   const replacement = { ...entity }; world.entities[world.entities.indexOf(entity)] = replacement;
-  const before = snapshot(world); oldEdict.click(); assert.equal(snapshot(world), before); assert.equal(panel.children.length, 0);
+  const before = snapshot(world);
+  oldEnable.click(); assert.equal(snapshot(world), before);
+  oldWatchForIdentity.click(); assert.equal(snapshot(world), before); assert.equal(panel.children.length, 0);
   sb.g1.open(key); const oldWatch = actions(panel, 'watch')[0];
   const next = deserializeWorld(JSON.parse(snapshot(world))); sb.world = next;
   const nextBefore = snapshot(next); oldWatch.click(); assert.equal(snapshot(next), nextBefore); assert.equal(snapshot(world), before);

@@ -219,7 +219,7 @@ export function createCharacterCardView(root, { onAction, onMingpu } = {}) {
 
   function showTab(id, resetScroll = true) {
     if (compact) {
-      mingpu.open(({overview:'fate',cultivation:'practice',fate:'edit',history:'bonds'})[id] || id);
+      mingpu.open(({overview:'fate',cultivation:'practice',history:'bonds'})[id] || id);
       return;
     }
     if (!pages[id]) return;

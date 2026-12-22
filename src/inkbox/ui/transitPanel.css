@@ -2,10 +2,7 @@
 #inkTransitPanel .transit-details { margin: 6px 0; }
 #inkTransitPanel summary { cursor: pointer; font-weight: bold; }
 #inkTransitPanel .transit-body h4 { margin: 0 0 3px; font-size: 12px; }
-#inkTransitPanel .transit-dispatch { display: grid; gap: 7px; margin: 8px 0; }
-#inkTransitPanel .transit-form { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 5px; align-items: end; padding: 6px; border: 1px solid var(--line,#b6a88c); background: #f2ead8aa; }
-#inkTransitPanel .transit-form label { display: grid; gap: 2px; color: var(--ink-3,#655b4b); }
-#inkTransitPanel select,#inkTransitPanel button { min-width: 0; border: 1px solid var(--line,#b6a88c); border-radius: 2px; background: var(--paper,#ede5ce); color: var(--ink,#302d26); padding: 4px 6px; font: inherit; }
+#inkTransitPanel button { min-width: 0; border: 1px solid var(--line,#b6a88c); border-radius: 2px; background: var(--paper,#ede5ce); color: var(--ink,#302d26); padding: 4px 6px; font: inherit; }
 #inkTransitPanel button { cursor: pointer; }
 #inkTransitPanel button:hover { border-color: var(--cin,#8d4135); color: var(--cin,#8d4135); }
 #inkTransitPanel button:disabled { opacity: .55; cursor: default; }
@@ -25,4 +22,3 @@
 .transit-map-mark[data-status="blocked"] { border-color: #a23e32; background: #f1d7c9ee; color: #782b24; }
 .transit-map-mark[aria-pressed="true"] { outline: 2px solid #b18a3c; }
 .transit-map-mark[hidden] { display: none; }
-@media(max-width:760px) { #inkTransitPanel .transit-form { grid-template-columns: 1fr 1fr; } #inkTransitPanel .transit-form button { grid-column: 1 / -1; } }

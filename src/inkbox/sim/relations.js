@@ -291,6 +291,20 @@ const HOSTILE_BONDS = new Set([RELATION_TYPES.RIVAL, RELATION_TYPES.ENMITY]);
 const person = e => e && (e.sp === SPECIES.HUMAN || e.sp === SPECIES.CULTIVATOR);
 const lifeKey = e => `${e.id}:${e.incarnation ?? 1}:${e.possessedBy?.day ?? 'native'}`;
 
+// Shared with the observation layer. Range alone grants no right to attack.
+export const FEUD_RANGE = 9;
+export function hostileBond(rel) {
+  return rel?.score < 0 && HOSTILE_BONDS.has(rel.type);
+}
+export function bearsGrudge(e, other) {
+  const rel = e.relations?.get(other.id);
+  return hostileBond(rel) && (!rel.bloodFeud || !!feudRecord(e, other));
+}
+export function inFeudRange(a, b) {
+  const dx = a.x - b.x, dy = a.y - b.y;
+  return dx * dx + dy * dy <= FEUD_RANGE * FEUD_RANGE;
+}
+
 export function feudRecord(entity, opponent) {
   const rel = entity.relations?.get(opponent.id);
   const feud = rel?.bloodFeud;

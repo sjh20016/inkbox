@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {emptyProfile} from '../src/inkbox/wanxiang/profile.js';
 import {CATALOG} from '../src/inkbox/wanxiang/catalog.js';
-import {readEffects,readRetreatEffects,observeEffects,measureEffects} from '../src/inkbox/wanxiang/effects.js';
+import {readEffects,readRetreatEffects,readTravelEffect,observeEffects,measureEffects} from '../src/inkbox/wanxiang/effects.js';
 import {observeConditions} from '../src/inkbox/wanxiang/conditions.js';
 import {enableWorkMetrics,workMetricsSnapshot} from '../src/inkbox/sim/workMetrics.js';
 
@@ -20,6 +20,7 @@ assert.deepEqual(readRetreatEffects(legacy,{world}),{retreat:0,escape:0});
 for(const row of Object.values(CATALOG).flat()) {
   actor.wanxiang=emptyProfile();
   actor.wanxiang.hexagram={id:row.id};
+  assert.equal(readTravelEffect(actor,world),readEffects(actor,{world,day:world.day},'movement').travel,row.id);
   for(const day of [9,10,11])for(const hp of [29,30,80,81]) {
     actor.hp=hp;actor.wanxiang.hexagram.expiresDay=10;
     check({world,day,target});check({world,day,target:null});
@@ -37,6 +38,10 @@ for(const changed of [null,{...target,hp:0},{...target,hp:31},{...target,level:0
 actor.wanxiang.bonds=[{id:'shared_insight',targetKey:'mortal:2',expiresDay:20}];
 actor.relations=new Map([[2,{type:'mentor'}]]);check();
 actor.wanxiang.bloodlines=[{id:'true_dragon',grade:9,purity:100}];check();
+let movementCalls=0;
+observeEffects((e,c,source)=>{assert.equal(source,'movement');movementCalls++;});
+try { assert.equal(readTravelEffect(actor,world),1); } finally { observeEffects(); }
+assert.equal(movementCalls,1);
 let notifications=0;
 observeEffects((e,c,source,effects)=>{assert.equal(source,'retreat');assert.equal(typeof effects.travel,'number');notifications++;});
 readRetreatEffects(actor,{world,target});observeEffects();assert.equal(notifications,1);

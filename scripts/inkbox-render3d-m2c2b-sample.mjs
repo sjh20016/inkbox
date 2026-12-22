@@ -27,13 +27,9 @@ import { RegionMask } from '../src/inkbox/ui/RegionMask.js';
 import { normalizeRegion } from '../src/inkbox/ui/tools.js';
 import { houseFamilyFor } from '../src/inkbox/render3d/settlements/houseFamily.js';
 
-// C1 starts genesis residents at adulthood and retains real mortal labor.
-// G8: feeding no longer permanently strips vegetation (S0 static-flora contract),
-// so the unchanged four-year GOLDEN_A recipe now yields 95 houses and 7 halls
-// (was 104 + 6). The shift is reproduced on main with only that one line
-// ablated; the G8 RNG/runtime refactor alone leaves the old counts intact.
-// Keep exact counts and every ownership/LOD assertion; no render budget changes.
-const GOLDEN_HOUSES = 95, GOLDEN_HALLS = 7, GOLDEN_BUILDINGS = 102;
+// Contact-only fights and retired event rolls change the same four-year
+// GOLDEN_A simulation. Pin the new natural sample, with zero invented houses.
+const GOLDEN_HOUSES = 72, GOLDEN_HALLS = 4, GOLDEN_BUILDINGS = 76;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.resolve(process.env.INKBOX_REPORT_DIR || path.join(ROOT, 'reports/m2c2b/pass1/sample'));
@@ -153,7 +149,7 @@ try {
     const sandbox = naturalGolden(), world = sandbox.world, before = {
       full: sha({ world, advanceState: sandbox.advanceState }), save: sha(serializeWorld(world)), keys: Object.keys(serializeWorld(world)).sort(),
     };
-    await check('natural GOLDEN_A keeps 104 current houses and 6 real halls, without manufactured coordinates', () => {
+    await check('natural GOLDEN_A keeps 72 current houses and 4 real halls, without manufactured coordinates', () => {
       const data = deriveSettlements(world, { productionAssets: true });
       assert.equal(data.historicalCandidates, GOLDEN_BUILDINGS); assert.equal(data.currentHouses, GOLDEN_HOUSES); assert.equal(data.currentHalls, GOLDEN_HALLS); assert.equal(data.excludedHouses, 0);
       for (const record of data.buildings.filter(b => b.type === 'house')) {

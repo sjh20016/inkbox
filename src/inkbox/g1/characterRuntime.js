@@ -131,7 +131,8 @@ function characterSection(resolved, world, section, token) {
   if (section === 'fate') {
     const {attributes,root,physique,bloodlines,hexagram,personality,hobbies,states,daoSeed,traits} = profile;
     return {profile:structuredClone({attributes,root,physique,bloodlines,hexagram,personality,hobbies,states,daoSeed,traits}),
-      mind:e.mind,fortune:e.fortune,legacyRoot:e.root?.rootName || e.rootName,observation:explainMingpu(e,w)};
+      mind:e.mind,fortune:e.fortune,legacyRoot:e.root?.rootName || e.rootName,observation:explainMingpu(e,w),
+      canEnableWanxiang:world.wanxiang?.enabled !== true && resolved.status === 'alive' && resolved.accessible};
   }
   if (section === 'practice') {
     const rate = e.sp === 'cultivator' && resolved.accessible && w.qi ? numeric(cultivationRate(w,e)) : null;

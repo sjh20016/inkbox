@@ -18,6 +18,11 @@ const STAGE = fs.mkdtempSync(path.join(DIST, '.inkbox-package-'));
 
 // Explicit runtime/developer package entry points. Historical reports live in Git history.
 const FILES = [
+  'docs/development/SLIM_FEUD_DELIVERY.md',
+  'scripts/inkbox-feud-contact.mjs',
+  'scripts/inkbox-sect-settlement.mjs',
+  'scripts/inkbox-world-event-cleanup.mjs',
+  'scripts/inkbox-slim-bench.mjs',
   'docs/development/v03/V03_DELIVERY.md',
   'scripts/inkbox-v03-fixtures.mjs',
   'scripts/inkbox-v03-browser-perf.mjs',

@@ -1,17 +1,16 @@
 import { getCommittedFrame } from '../../presentation/readView/committedStore.js';
 import { accessBounds } from '../../core/mapAccess.js';
 import { ACTIVE } from '../../world/transitState.js';
-import { feudRecord, RELATION_LABELS } from '../../sim/relations.js';
+import { FEUD_RANGE, hostileBond, bearsGrudge, inFeudRange, feudRecord, RELATION_LABELS } from '../../sim/relations.js';
 import { pastLifeConnections } from '../../sim/reincarnation.js';
 
 export const EYE_MODES = Object.freeze({
   scenery: { name: '山河本相', legend: '' },
   qi: { name: '灵机观照', legend: '青色越深，地气越盛。金圈为灵脉，青、朱虚线为生效天宪，标注当前有效收益系数。' },
   factions: { name: '人间势局', legend: '色印为实际占地，朱线相连为交战宗门。点记当前行程及目的地。' },
-  bonds: { name: '因缘法眼', legend: '朱为仇怨，金为亲故师承，青为其他因缘。' },
+  bonds: { name: '因缘法眼', legend: `朱线示仇怨，${FEUD_RANGE}格内转实线。金为亲故师承，青为其他因缘。` },
 });
 const PALETTE = ['#8a4634', '#365d62', '#766230', '#65547a', '#517347', '#925b3e'];
-const HOSTILE = new Set(['enmity', 'rival']);
 const CLOSE = new Set(['kin', 'lover', 'mentor', 'disciple', 'gratitude', 'benefactor']);
 const scope = (world, item) => item && item.x >= 0 && item.x < world.w && item.y >= 0 && item.y < world.h;
 const hue = n => PALETTE[(Math.max(1, n) - 1) % PALETTE.length];
@@ -36,27 +35,51 @@ export function readEyeStrands(world, id) {
   if (!Number.isSafeInteger(id)) return { marks: [], links: [], missing: [] };
   const person = world.entities.find(e => e.id === id && e.hp > 0);
   if (!person) return { marks: [], links: [], missing: [] };
-  const relations = person.relations instanceof Map ? [...person.relations] : [];
-  const rank = row => (HOSTILE.has(row.type) || CLOSE.has(row.type) ? 1000 : 0) + Math.abs(row.score || 0);
-  const selected = relations.filter(([, value]) => value?.type).sort((a, b) => rank(b[1]) - rank(a[1]) || a[0] - b[0]).slice(0, 8);
+  // A bereaved relative can carry the only record of a feud. Resolve the
+  // selected person's bonds and incoming grudges in one observation pass.
+  const relations = new Map(person.relations instanceof Map ? person.relations : []);
+  const people = new Map();
+  for (const other of world.entities) {
+    if (other === person || !(other.hp > 0)) continue;
+    if (bearsGrudge(other, person) && !bearsGrudge(person, other)) {
+      relations.set(other.id, other.relations.get(person.id));
+    }
+    if (relations.has(other.id)) people.set(other.id, other);
+  }
+  // A nearby valid opponent should not be displaced by eight distant or
+  // stale records. Grade each entry once, without assigning a combat target.
+  const selected = [];
+  for (const [otherId, relation] of relations) {
+    if (!relation?.type) continue;
+    const other = people.get(otherId);
+    const known = scope(world, other) && (!relation.bloodFeud ||
+      feudRecord(person, other) || feudRecord(other, person));
+    const hostile = !!known && hostileBond(relation), close = hostile && inFeudRange(person, other);
+    const rank = (close ? 3000 : hostile ? 2000 : !known ? -1000 : CLOSE.has(relation.type) ? 1000 : 0)
+      + Math.abs(relation.score || 0);
+    selected.push({ otherId, other, relation, known, hostile, close, rank });
+  }
+  selected.sort((a,b)=>b.rank-a.rank || a.otherId-b.otherId);
   const origin = marker(person.id, 'person', person, person.name || '命簿人物', '#4c4636');
   const marks = [origin], links = [], missing = [];
-  for (const [otherId, relation] of selected) {
-    const other = world.entities.find(e => e.id === otherId && e.hp > 0);
+  for (const {otherId,other,relation,known,hostile,close} of selected.slice(0,8)) {
     const label = RELATION_LABELS[relation.type] || relation.type;
-    if (!scope(world, other) || (relation.bloodFeud && !feudRecord(person, other))) {
-      missing.push({ id: otherId, label }); continue;
-    }
-    const color = HOSTILE.has(relation.type) ? '#9b3827' : CLOSE.has(relation.type) ? '#866120' : '#37695b';
+    if (!known) { missing.push({ id: otherId, label }); continue; }
+    const color = hostile ? '#9b3827' : CLOSE.has(relation.type) ? '#866120' : '#37695b';
     const target = marker(otherId, 'person', other, other.name || '命簿人物', color);
-    marks.push(target); links.push({ from: origin, to: target, color, label });
+    marks.push(target); links.push({ from: origin, to: target, color, hostile, close, label: close ? label + ' · 圈内' : label });
   }
   return { marks, links, missing, pastLife: pastLifeConnections(world, person) };
 }
 
 export function readEyeObjects(world, mode, personId) {
   if (!world || (world.plane && world.plane !== 'mortal')) return { marks: [], rings: [], links: [] };
-  if (mode === 'bonds') return { ...readEyeStrands(world, personId), rings: [] };
+  if (mode === 'bonds') {
+    const strands = readEyeStrands(world, personId);
+    const rings = strands.links.some(link => link.hostile)
+      ? [{ ...strands.marks[0], radius: FEUD_RANGE, color: '#9b3827', dashed: true }] : [];
+    return { ...strands, rings };
+  }
   const rings = [], marks = [], links = [];
   if (mode === 'qi') {
     for (const line of (world.leylines || []).slice(0, 24)) {

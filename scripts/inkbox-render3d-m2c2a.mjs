@@ -237,6 +237,11 @@ check('settlement HLOD remains a prototype, restores real houses and refuses mix
         point.multiplyScalar(1/3).applyMatrix4(transform).project(host.cameraRig.camera);
         const x=(point.x+1)*host.width/2,y=(1-point.y)*host.height/2,hit=host.pick(x,y);
         if(hit?.kind==='settlement'&&hit.settlementId===mesh.userData.renderSettlements[instance].settlementId){
+          // A raised roof at a map edge may project beyond the ground. Use an
+          // independent mesh ray to select a pixel with both real surfaces.
+          const ray = new THREE.Raycaster();
+          ray.setFromCamera(point,host.cameraRig.camera);
+          if (!ray.intersectObject(host.stages.get('mortal').terrain.mesh,false).length) continue;
           const ground=host.pickPlane(x,y,'mortal');assert.equal(ground?.kind,'terrain');assert.equal(ground.settlementId,undefined);
           picked=hit;
         }

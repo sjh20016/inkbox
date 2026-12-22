@@ -760,9 +760,7 @@ function declareWar(world, rng, a, b) {
  * lineage / merit / fateTask，于是降到**宗门级**：关系分 ≥ ALLIED_THRESHOLD(26)
  * 的盟友整家加入，出力按 GREAT_BATTLE_ALLY_WEIGHT 折算。
  *
- * ⚠️ 盟友**不写 war 标记**（不参与 life.js 的 findEnemy 逐人厮杀），
- * 只出战力、吃伤亡。写进去的话，一场大战会把半个天下拖进逐人混战——
- * 那是 L3 的事，不是这里。
+ * 盟友不写 war 标记，只出战力、吃伤亡。个人接战只读仇怨关系。
  */
 function addAllies(world, battle, patron, foe, tag) {
   const cands = [];

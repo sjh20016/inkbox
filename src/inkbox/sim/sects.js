@@ -24,7 +24,7 @@ import { clamp } from '../core/noise.js';
 import { settlementHistory } from './settlementResilience.js';
 import { heavenLawFactorAt } from './heavenLaws.js';
 import { isAdult, isLivingHuman, isPracticingHuman } from '../core/demographics.js';
-import { affiliateSectResident, sectSupplyStatus, stepSectEconomy, villageSocieties } from './sectEconomy.js';
+import { affiliateSectResident, settleSectSupply, villageSocieties } from './sectEconomy.js';
 import {
   computeTerritory, crossedBoundary, cellOf, leylineAllowance,
 } from './territory.js';
@@ -280,8 +280,7 @@ function stepOneSect(world, sect, dtDays, rng, societies) {
     if (l) income += 1.6 * l.strength * heavenLawFactorAt(world,l.x,l.y);
   }
   sect.resources.spiritStone = clamp(sect.resources.spiritStone + income * dtDays * 0.02, 0, 9999);
-  stepSectEconomy(world, sect, dtDays, societies);
-  const supply = sectSupplyStatus(world, sect, societies);
+  const supply = settleSectSupply(world, sect, dtDays, societies);
 
   // 声望：人多势众则涨，灵脉多则涨，战败则跌
   const want = Math.min(1, sect.pop / Math.max(1, cap));

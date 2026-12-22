@@ -132,7 +132,7 @@ check('资格、真实扣血、距离、死目标、地表阻断与冷却门槛'
   noIgnition('non-cultivator', ({ a }) => { a.sp = 'beast'; });
   noIgnition('no fire affinity', ({ a }) => { a.root = roots.blade.root; });
   noIgnition('level below 10', ({ a }) => { a.level = 9; });
-  noIgnition('dead-at-entry target hpBefore=0', ({ b }) => { b.hp = 0; });
+  noIgnition('dead-at-entry target hpBefore=0', ({ b }) => { b.hp = 0; }, { expectNoHit: true });
   noIgnition('dt=0 produces no hit', () => {}, { dt: 0 });
   noIgnition('out of range', ({ b }) => { b.x += 2; b.tx = b.x; }, { expectNoHit: true });
   noIgnition('non-mortal plane', ({ world }) => { world.plane = 'upper'; });

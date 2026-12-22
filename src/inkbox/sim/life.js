@@ -3,13 +3,13 @@ import { emitCommittedFact } from '../wanxiang/experiences.js';
 import { reduceIncomingDamage, postCombatHit } from '../wanxiang/damage.js';
 import { stepLegendTravel } from '../wanxiang/legend.js';
 import { initializeBornProfile } from '../wanxiang/runtime.js';
-import { readEffects, readPerception, readRetreatEffects, effectsDiagnosticsActive } from '../wanxiang/effects.js';
+import { readEffects, readTravelEffect, readRetreatEffects, effectsDiagnosticsActive } from '../wanxiang/effects.js';
 import { stepEncounterTravel } from '../wanxiang/encounters.js';
 import { enterSite } from './sites.js';
 import { heavenLawFactorAt } from './heavenLaws.js';
 import { nearestSeekSite } from './siteSearch.js';
 import { workMetricsEnabled, startWorkMetric, endWorkMetric, countWorkMetric, recordWorkDt } from './workMetrics.js';
-import { beginEntityReadPass, endEntityReadPass, syncEntityReadPosition } from './entityReadView.js';
+import { beginEntityReadPass, endEntityReadPass, syncEntityReadPosition, effectSourceLookup } from './entityReadView.js';
 import { beginBreakdown, endBreakdown } from '../dev/frameBreakdown.js';
 import { chooseSkillAction, stepSkillResources, needsSkillResources } from '../wanxiang/skills.js';
 import { recordCombatAttempt, emitCombatHit } from './presentation.js';
@@ -29,7 +29,7 @@ import { tryCombatIgnition } from './combatEnvironment.js';
 //   sects.js        宗门（开宗、掌门、灵脉、征伐、散伙）
 //   relations.js    师徒 / 道侣 / 宿敌
 //   sites.js        秘境 / 洞府 / 古阵
-//   worldEvents.js  仙使、丹道大会、禁术、灵兽、灾年
+//   worldEvents.js  地点生成、聚落危机与灾年
 //   本文件          移动、战斗、聚落，以及把上面这些串成一条主循环
 
 import {
@@ -47,7 +47,7 @@ import {
 } from './cultivation.js';
 import { stepSects, foundSect } from './sects.js';
 import { affiliateSectResident } from './sectEconomy.js';
-import { stepRelations, onDeathRelations, feudRecord, recordBloodFeudEncounter, RELATION_TYPES } from './relations.js';
+import { stepRelations, onDeathRelations, recordBloodFeudEncounter, FEUD_RANGE, hostileBond, bearsGrudge, inFeudRange } from './relations.js';
 import { stepFamily, pickParents, registerBirth } from './family.js';
 import { stepWar } from './war.js';
 import { tryPossession, isControlled } from './possession.js';
@@ -65,7 +65,7 @@ import {
   isDryBuildableSettlementTile, isHabitableSettlementCenter, liveSettlementHouseType,
 } from '../world/settlementState.js';
 import { aidSettlement, archiveSettlement, repairSettlementHouse, settlementHistory } from './settlementResilience.js';
-import { wanlingVillageInfluence, wanlingResonanceAt, isWanlingHostile } from '../world/wanlingInfluence.js';
+import { wanlingVillageInfluence, wanlingResonanceAt } from '../world/wanlingInfluence.js';
 import { stepDaoTravel, yieldDaoActivityToTransit } from './daoActivities.js';
 import { stableWanlingHash } from '../core/wanlingCatalog.js';
 import { activeJourneyForEntity } from '../world/transitState.js';
@@ -103,8 +103,9 @@ const SPLIT_PER_DAY = 0.00016;
 const WILDLIFE_TARGET = 35;
 const WILDLIFE_POP_CAP = 2200;
 
-/** 灵兽的领地半径：超出这个距离就不再追杀 */
-const BEAST_AGGRO_RANGE = 5;
+/** 仅本世有仇的人相遇时接战。距离按地图格计算，与视角、神识无关。 */
+export { FEUD_RANGE };
+export const STRIKE_RANGE = 1.6;
 
 /** 开山立派的最低境界。筑基（10 级）以下只配做弟子，没资格另立门户 */
 const SECT_FOUND_MIN_LEVEL = 10;
@@ -248,7 +249,7 @@ export function isSecluding(e) {
 //   · **手下留情** → 记到**被打的那个**的个人日志。
 // 两者天然就是「一场战斗」的粒度：一个人只能被同一次攻击杀死一次；
 // 而被留情的那个立刻拿到 `GRIEVOUS_REST_DAYS`（三年）的养伤锁，
-// `findEnemy` / `findAnyNear` 在这期间**根本不会把他选成目标**（`restUntil > day`），
+// 养伤期间不参与接战（`restUntil > day`），
 // 所以不可能连着刷同一场架。
 //
 // 【为什么只进个人日志、不进编年史】编年史是 400 条的滚动窗口。实测 60 年
@@ -337,6 +338,48 @@ function possessionWanderRoll(id, bucket) {
  */
 const DUEL_KILL_IMPORTANCE = 34;
 const DUEL_SPARED_IMPORTANCE = 30;
+
+function canMeet(world, e) {
+  return e && isHumanPerson(e) && e.hp > 0 && !e._ascended && !(e.age >= e.lifespan)
+    && !(e.restUntil > world.day) && !isControlled(e, world.day)
+    && (!world.transit?.journeys?.length || !activeJourneyForEntity(world, e.id));
+}
+
+// Inspect explicit bonds once, before movement. A blood feud may be one-sided.
+// One partner per person per step, in population order. No saved target or RNG.
+// The ordinary entity pass supplies its ID index. Manual callers and overridden
+// methods use a local index only when the first hostile link actually exists.
+export function pairNearbyFeuds(world) {
+  let pairs = null, fallback;
+  for (const actor of world.entities) {
+    if (!actor.relations?.size || pairs?.has(actor)) continue;
+    let chosen = null, best = FEUD_RANGE * FEUD_RANGE;
+    for (const [id, rel] of actor.relations) {
+      if (!hostileBond(rel) || id === actor.id) continue;
+      if (!canMeet(world, actor)) break;
+      let other = fallback ? fallback.get(id) : effectSourceLookup(world, id);
+      if (!fallback && other === undefined) {
+        fallback = new Map();
+        for (const e of world.entities) fallback.set(e.id, fallback.has(e.id) ? null : e);
+        other = fallback.get(id);
+      }
+      if (fallback && fallback.get(actor.id) !== actor) break;
+      if (!canMeet(world, other) || pairs?.has(other) || !bearsGrudge(actor, other)) continue;
+      const dx = actor.x - other.x, dy = actor.y - other.y;
+      const distance = dx * dx + dy * dy;
+      if (distance < best || (distance === best && (!chosen || id < chosen.id))) {
+        chosen = other;
+        best = distance;
+      }
+    }
+    if (chosen) {
+      pairs ??= new Map();
+      pairs.set(actor, chosen);
+      pairs.set(chosen, actor);
+    }
+  }
+  return pairs;
+}
 
 export class Life {
   constructor(world, rng) {
@@ -653,13 +696,16 @@ export class Life {
     if(measuring){endWorkMetric(world,'life.prepare',phaseStarted);phaseStarted=startWorkMetric(world);}
 
     beginEntityReadPass(world, AUDITED_LIFE_METHODS.every(([key,fn])=>this[key]===fn));
-    try { for (let i = 0; i < list.length; i += 1) {
-      const e = list[i];
-      const entityStarted=measuring?startWorkMetric(world):null;
-      if(measuring)countWorkMetric(world,'life.stepEntity.calls');
-      if (this.stepEntity(e, dtDays, measuring)) dirtyTerrain = true;
-      if(measuring)endWorkMetric(world,'life.stepEntity',entityStarted);
-    }} finally { endEntityReadPass(world); }
+    try {
+      const feuds = pairNearbyFeuds(world);
+      for (let i = 0; i < list.length; i += 1) {
+        const e = list[i];
+        const entityStarted=measuring?startWorkMetric(world):null;
+        if(measuring)countWorkMetric(world,'life.stepEntity.calls');
+        if (this.stepEntity(e, dtDays, measuring, feuds)) dirtyTerrain = true;
+        if(measuring)endWorkMetric(world,'life.stepEntity',entityStarted);
+      }
+    } finally { endEntityReadPass(world); }
     endBreakdown(phaseSpan);
     phaseSpan = beginBreakdown('life.post');
 
@@ -775,7 +821,7 @@ export class Life {
   }
 
   /** 返回 true 表示改动了地形（需要重算类型） */
-  stepEntity(e, dtDays, measuring=workMetricsEnabled(this.world)) {
+  stepEntity(e, dtDays, measuring=workMetricsEnabled(this.world), feuds=pairNearbyFeuds(this.world)) {
     const world = this.world;
     // ── 本 tick 的寿元快照（**临时字段，不进存档**）──────────────────
     // `diedOfOldAge` 用它把「寿终正寝」与「寿元被砸到 age 以下而死」分开：
@@ -820,6 +866,7 @@ export class Life {
     e.anim += dtDays * 2.4;
 
     // 修炼推进（内部会累加 age、处理寿元与突破）
+    const previousAction = e.state; // stepCultivation can overwrite fight/flee with mad.
     const status = stepCultivation(world, e, dtDays, this.rng);
     if (status === 'ascended') {
       e._ascended = true;
@@ -883,49 +930,23 @@ export class Life {
       return false;
     }
 
-    // 走火入魔：不按常理行事，见谁打谁
-    //
-    // ⚠️ 入魔者**绕过「避世」**：本分支在下面 `canFight` 之前就 `return`，
-    //    所以 `isSecluding(e)` 对入魔者不成立——寿元将尽的修士一旦入魔，
-    //    仍会主动打人，也仍会被所有人围杀（`findEnemy` 里「走火入魔者见谁打谁，
-    //    所以谁见了都该躲」那段把入魔者判成所有人的敌人）。
-    //    **避世只保护「没入魔」的老修士。**
-    //
-    //    另一半仍然有效：未入魔的避世者，`findEnemy` 会把附近的入魔者
-    //    判成敌人 ⇒ `canFight=false` ⇒ 走撤退分支逃跑（逃逸 ×1.35）。
-    //    ⚠️ 只有**同级**追不上：`realmBoost`（见 `moveTowards`）随境界上升，
-    //    高一大境界的追人者追得上。所以避世躲得掉「别人入魔」，躲不掉「自己入魔」。
-    //
-    //    实测（`scripts/_diag_cultdeath.mjs`，300 年 · seed 20260914）：
-    //    修士横死 **69.5% 与入魔有关**（洁净区 STEP=1，9849 例；STEP=3 口径为 68.0%）
-    //    ⇒ 这一条的标定杠杆在 `MAD_DAYS`（sim/cultivation.js:57）与突破失败的入魔档。
-    //
-    //    ⚠️ 但「调 `SECLUSION_AGE_FRACTION` 也救不了」这个结论，理由**不是**上面那个 69.5%。
-    //    **2026-09-22 更正**：本注释此前写的 `hL_eff = hL·[f + (1−f)/k] ≥ hL·f`
-    //    （⇒ 降幅上限恒为 `1/f` ⇒ `f ≤ 0.079`）**已作废**——那个公式隐含「年龄在寿命上
-    //    **均匀**分布」，而实测（`scripts/_seclusionprobe.mjs`，**1602 万次采样**）全带
-    //    `age/lifespan` **最大只有 0.429**；覆盖曲线是
-    //    f=0.80→**0.00%** / 0.40→0.00% / 0.20→0.17% / 0.10→**7.34%** / 0.05→33.07%。
-    //    公式预测 f=0.10 覆盖 90%，实测 7.34%，**差 12 倍** ⇒ 公式系统性**低估**难度。
-    //    正确的理由不是「`k` 不够」，而是「**靶子太小**」：元婴达标需覆盖 **≥92.1%**，
-    //    对应 `f ≈ 0.01`（元婴 15 岁就退隐）⇒ 机制语义崩塌，`k` 再大也没用。
-    //
-    //    ⚠️ 而且避世**本来就砍不掉入魔那一条**（见上：入魔分支绕过本判据）。
-    //    能达标的杠杆必须作用在**所有战斗通道共同的下游** —— 见本文件的 `attack()`。
-    if (e.madUntil > world.day) {
+    // The first partner may already have moved, died, ascended or been wounded.
+    const paired = feuds?.get(e);
+    const enemy = paired && canMeet(world, e) && canMeet(world, paired)
+      && inFeudRange(e, paired) && (bearsGrudge(e, paired) || bearsGrudge(paired, e)) ? paired : null;
+    if (!enemy && previousAction === 'fight') {
+      e.state = 'wander';
+      e.tx = e.x; e.ty = e.y; e.timer = 0;
+    }
+
+    // 入魔仍影响行动，不能凭入魔状态伤害无仇的路人。
+    if (!enemy && e.madUntil > world.day && !isControlled(e, world.day)) {
       e.state = 'mad';
-      const victim = this.findAnyNear(e, 10);
-      if (victim) {
-        e.tx = victim.x;
-        e.ty = victim.y;
-        this.attack(e, victim, dtDays);
-      } else {
-        e.timer -= dtDays;
-        if (e.timer <= 0) {
-          e.timer = 6 + this.rng() * 8;
-          e.tx = e.x + (this.rng() * 2 - 1) * 14;
-          e.ty = e.y + (this.rng() * 2 - 1) * 14;
-        }
+      e.timer -= dtDays;
+      if (e.timer <= 0) {
+        e.timer = 6 + this.rng() * 8;
+        e.tx = e.x + (this.rng() * 2 - 1) * 14;
+        e.ty = e.y + (this.rng() * 2 - 1) * 14;
       }
       this.moveTowards(e, dtDays, info);
       return false;
@@ -937,12 +958,7 @@ export class Life {
     // 四处游荡（`state = 'possessed'`）。判据是**确定性**的（只读 `possessionScar`
     // 与 `world.day`），**不抽任何 `this.rng`**（抽签只在 `stepNetherRift` 里做）。
     //
-    // ⚠️ 与上面「入魔」同一位置：都在状态机**之前** `return`，所以被附身者
-    //    **绕过** `findEnemy`（不主动打人）与 `planNext`（不自己安排人生）。
-    //    这是「行为锁」的确切含义——与 `restUntil`（养伤锁）不同：那条只把自己
-    //    从**别人的**敌人名单里摘掉（`findEnemy` 顶部那句 `restUntil > day`），
-    //    本人照常过日子；这条是**反过来**：本人被接管，别人照常能打他。
-    //
+    // 暂时附身期间不参与仇怨接战。
     // ⚠️ 真夺舍（`mode === 'possess'`）的 `until = -1` ⇒ `isControlled` 恒假，
     //    所以它**不受此锁**：被夺舍者照常生活（只是身体里换了个人）。
     //    只有**暂时附身**（`mode === 'haunt'`）才有期限、才锁行动。
@@ -964,7 +980,6 @@ export class Life {
 
     // 状态机
     e.timer -= dtDays;
-    const enemy = this.findEnemy(e, 9);
     const retreatEffects=readRetreatEffects(e,{day:world.day,world,target:enemy});
     const retreatFraction=WOUNDED_HP_FRACTION+retreatEffects.retreat+retreatEffects.escape;
     if(!enemy&&e.state==='flee'){
@@ -972,45 +987,15 @@ export class Life {
       if(wound)emitCommittedFact(world,e,{id:`escaped:${wound.id}`,type:'escaped',hostile:true});
     }
     if (enemy) {
-      // 凡人不会空手去和灵兽或修士拼命——掉头就跑。
-      // 这条规则是人口稳定的关键：凡人速度 1.0、逃逸时 ×1.35，
-      // 灵兽只有 0.85，所以只要肯跑就一定能甩掉。
-      // ⚠️ 2026-09-21 修：**重伤也要能撤**。
-      //
-      // 原判据只看境界（`level >= 1` 就永远 `fight`），于是「重伤撤退」那条分支
-      // （下面 `else if (e.hp < e.maxHp * WOUNDED_HP_FRACTION)`）**只在「附近没有敌人」
-      // 时才可达**——也就是说它恰恰在最需要它的时候跑不到：修士只要身边有敌人，
-      // 就会一路打到死，重伤也不例外。**这是一段永远不起作用的死逻辑。**
-      //
-      // 后果是**量出来的**，不是推的（300 年普查，`scripts/_oldagecensus.mjs`）：
-      //   · 修士（level >= 1）死 9807 人次，**寿终 0 人次**（100% 横死）；
-      //   · 临死年龄中位数只有 **5.6 岁**，而炼气寿元就有 110 岁；
-      //   · 同一窗口凡人（会逃）是 21756/28447 寿终。
-      // 「暴力危险率 × 寿元」：修士 ≈ 25.5 · 凡人 ≈ 1.0 → P(寿终) ≈ e^-25 ≈ 1e-11。
-      // 直接后果：`deathRoute` 的 `gone`（魂火散尽，要求「寿终」）与 `natural`
-      // 在真实世界里**结构上不可达**（见 `INKBOX.md` §29.3）。
-      //
-      // 所以让「能不能打」同时取决于血量：低于同一个阈值就转入撤退，
-      // 复用下面那条本来就写好的逃跑分支（`pickFleeTarget(e, enemy)` 会**背着**敌人跑）。
-      //
-      // ⚠️ 这一改**会移动世界线**：撤退分支会抽 `Life.rng`，而以前修士从不走到那里。
-      //    既有长测基线必须重跑，不能沿用；改完也要重新实测五路分布。
-      //
-      // ⚠️ 2026-09-21 续：寿元将尽者「避世」。即便没受伤，只要 `isSecluding(e)`
-      //    为真就一律不接战，走下面同一条撤退分支——被攻击时优先逃离。
-      //    判据是确定性的（只读 `age` / `lifespan`），**不新增任何 `this.rng` 抽取**；
-      //    但它会让这些老修士**改走**撤退分支（那里本来就有抽签），世界线因此移动。
-      const secluding = isSecluding(e);
-      const canFight = !secluding
-        && (e.level || 0) >= 1
-        && e.hp >= e.maxHp * retreatFraction;
-      if (canFight) {
+      // 有明确仇怨的双方各用自己的行动回合，重伤与避世仍可退避。
+      if (!isSecluding(e) && e.hp >= e.maxHp * retreatFraction) {
         e.state = 'fight';
         e.tx = enemy.x;
         e.ty = enemy.y;
         e.timer = 1.2;
         this.attack(e, enemy, dtDays);
       } else {
+        if (previousAction !== 'flee') e.timer = 0;
         e.state = 'flee';
         if (e.timer <= 0) {
           const away = this.pickFleeTarget(e, enemy);
@@ -1152,10 +1137,14 @@ export class Life {
     const locationYield = (x, y) => 0.35 + 1.35 * ((world.qi[world.idx(x, y)] || 0.3)
       + wanlingResonanceAt(world, x, y));
     const knownEnemies = [];
-    if (e.relations?.size && this.grid) this.forEachNear(e.x, e.y, 16, other => {
-      const rel = e.relations.get(other.id);
-      if (other.hp > 0 && rel?.score < 0 && ['enmity', 'rival'].includes(rel.type)) knownEnemies.push(other);
-    });
+    // Choosing a cultivation site may avoid a known grudge. Resolve just
+    // those names, never search the surrounding population for opponents.
+    if (e.relations?.size) for (const [id, rel] of e.relations) {
+      if (!hostileBond(rel)) continue;
+      const indexed = effectSourceLookup(world, id);
+      const other = indexed === undefined ? world.entities.find(row => row.id === id) : indexed;
+      if (other?.hp > 0 && bearsGrudge(e, other) && Math.hypot(other.x-e.x, other.y-e.y) <= 16) knownEnemies.push(other);
+    }
     let baseSpot = null;
     let baseScore = -Infinity;
     let changed = false;
@@ -1240,7 +1229,7 @@ export class Life {
     const terrainSpeed = TERRAIN_SPEED[world.type[here]] ?? 1;
     // 高境界的修士御剑而行，走得更快
     const realmBoost = 1 + Math.min(1.4, (e.level || 0) * 0.026);
-    const speed = BASE_TILES_PER_DAY * info.speed * terrainSpeed * realmBoost * (e.state === 'flee' ? 1.35 : 1) * readEffects(e,{day:world.day,world},'movement').travel;
+    const speed = BASE_TILES_PER_DAY * info.speed * terrainSpeed * realmBoost * (e.state === 'flee' ? 1.35 : 1) * readTravelEffect(e, world);
     const stepLen = speed * dtDays;
     if (stepLen <= 0) return;
 
@@ -1320,87 +1309,12 @@ export class Life {
     return true;
   }
 
-  findEnemy(e, radius) {
-    // Full diagnostics retain their original read callback even for resting actors.
-    if (e.restUntil > this.world.day && !effectsDiagnosticsActive()) return null;
-    const perception=readPerception(e,{day:this.world.day,world:this.world});
-    radius = radius*perception.perception+(perception.detectRadius||0);
-    // ── 养伤：不出战，也不逃 ──────────────────────────────
-    // 「败退」的兑现方式。**必须放在本函数内部、而不是调用点**：
-    // 调用点将来可能增加，闸门放在函数里就不会漏。
-    // ⚠️ 返回 `null` 而不是「标记一下再走原逻辑」——`null` 会让 `stepEntity`
-    //    整个跳过接战分支，于是养伤者不接战、不逃跑、照常觅食修炼。
-    //    这也让 `canFight` **一行都不用改**（它只在本函数返回非空时才会被求值）。
-    if (e.restUntil > this.world.day) return null;
-    let found = null;
-    this.forEachNear(e.x, e.y, radius, (other) => {
-      if (other === e || other.hp <= 0) return false;
-      // 养伤中的人**不是目标**（否则他会被留在原地继续挨打，
-      // 而「养伤」就退化成了「站在原地的活靶子」）。
-      if (other.restUntil > this.world.day) return false;
-      const d = Math.hypot(other.x - e.x, other.y - e.y);
-      // 灵兽护食守土，不会跨半张地图追杀凡人。
-      // 早先不限距离时，九十头灵兽能把整个人口在四十年内吃干净。
-      if (other.sp === SPECIES.BEAST && e.sp !== SPECIES.BEAST) {
-        if (d > BEAST_AGGRO_RANGE) return false;
-        if (!isWanlingHostile(this.world,other,e)) return false;
-        found = other;
-        return true;
-      }
-      if (e.sp === SPECIES.BEAST && other.sp !== SPECIES.BEAST) {
-        if (d > BEAST_AGGRO_RANGE) return false;
-        if (!isWanlingHostile(this.world,e,other)) return false;
-        found = other;
-        return true;
-      }
-      // 走火入魔者见谁打谁，所以谁见了都该躲
-      if (other.madUntil > this.world.day) {
-        found = other;
-        return true;
-      }
-      if (other.faction && e.faction && other.faction !== e.faction) {
-        const fa = this.world.factionById(e.faction);
-        const fb = this.world.factionById(other.faction);
-        if (fa && fb && fa.war && fa.war.has(fb.id)) {
-          found = other;
-          return true;
-        }
-      }
-      // 私人恩怨：宿敌与仇怨，靠近了就动手
-      if (e.relations && e.relations.size) {
-        const rel = e.relations.get(other.id);
-        if (rel && (rel.type === RELATION_TYPES.RIVAL || rel.type === RELATION_TYPES.ENMITY) && rel.score < -40
-          && (!rel.bloodFeud || feudRecord(e, other))) {
-          found = other;
-          return true;
-        }
-      }
-      return false;
-    });
-    return found;
-  }
-
-  /** 走火入魔时不分敌我 */
-  findAnyNear(e, radius) {
-    // 养伤中：不出战（同 `findEnemy`）。⚠️ 入魔是**独立的第二条接战路径**
-    // （它在 `canFight` 之前就 `return`），所以这道闸门**必须单独加一次**。
-    if (e.restUntil > this.world.day) return null;
-    let found = null;
-    this.forEachNear(e.x, e.y, radius, (other) => {
-      if (other === e || other.hp <= 0) return false;
-      if (other.sp === SPECIES.BEAST) return false;
-      if (other.restUntil > this.world.day) return false;
-      found = other;
-      return true;
-    });
-    return found;
-  }
-
   attack(e, target, dtDays, { sparring = false } = {}) {
-    if(!sparring)invokeCalamity(this.world,e,target);
     recordCombatAttempt(this.world);
     const dist = Math.hypot(target.x - e.x, target.y - e.y);
-    if (dist > 1.6) return;
+    if (!(dist <= STRIKE_RANGE) || !(dtDays > 0) || !(e.hp > 0 && target.hp > 0)) return;
+    if (!sparring) invokeCalamity(this.world,e,target);
+    if (e.hp <= 0 || target.hp <= 0 || e._ascended || target._ascended) return;
     const power = combatPower(e,this.world.day,this.world,target);
     const defense = combatPower(target,this.world.day,this.world,e);
     const skill = !sparring && e.wanxiang && this.world.wanxiang?.enabled ? chooseSkillAction(e,target,this.world.day,{power,defense}) : null;

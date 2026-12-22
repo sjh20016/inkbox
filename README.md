@@ -1,5 +1,7 @@
 # 坐天观井 · Inkbox V0.3.1《合卷》
 
+本工作分支采用近距仇怨规则。点凡界人物卡「观因缘」看九格接战范围，进圈后朱线转实，距 1.6 格内才结算普通攻击。新局取消调粮派船和指定远行，旧档在途行程仍能交割。见[精简与仇怨接战交付记录](./docs/development/SLIM_FEUD_DELIVERY.md)。
+
 从「天下」循近讯进入「此处」，看个人经历或宗门沿革，记挂一个对象，再随岁月推进回访。天宪落笔前显示范围、圈内生灵和关联宗门。「手札」保留历次区域观察。大世界可在存档栏直接导出精确文件。[玩家指南](./PLAYER_GUIDE.md) · [V0.3 阶段候选](./docs/development/v03/V03_DELIVERY.md)
 
 Windows 解包后双击「启动水墨沙盒.bat」，默认使用 `http://127.0.0.1:4180/inkbox.html`。Canvas 与 Three 共用同一地址下的存档，Three 可加 `?renderer=3d`。V0.2.1「归卷定基」的历史候选另见准入记录。[V0.2.1 准入记录](./docs/development/v021/V021_INTEGRATION.md) · [PR #85](https://github.com/sjh20016/inkbox/pull/85)
@@ -10,13 +12,13 @@ Windows 解包后双击「启动水墨沙盒.bat」，默认使用 `http://127.0
 
 本候选已扩展至 **WX-D · 因缘成局**：机缘供给验证真实可执行陆路，耗尽洞府沉寂留史；恩义、师承与同宗照护进入有代价的疗伤和护关，三卦影响实际帮助目标。沿用 Alpha 开关与五页命簿，候选依赖 WX-C #61，保持 Draft；实际机制与验收边界见 [WX-D 交付](./docs/development/WX_D_DELIVERY.md)。
 
-**万象塑命 V0.2 Alpha** 中已接入的命簿与改命能力可从正式创世打开。选择人物并展开命簿，可查看五页资料，并通过草稿、预览和提交实施改命。封剑传奇及借页道种需要显式启用 `wxExperiments=1`。[Alpha 历史交付](./docs/development/WANXIANG_SUMING_V02_DELIVERY.md) · [逐项覆盖矩阵](./docs/development/WANXIANG_SUMING_V02_ALPHA_MATRIX.md)
+**人物命簿** 现提供生平、档案、修持、因缘四页，保留旧档记录。历史版本的改命草稿和敕令不再从正式命簿发起。封剑传奇及借页道种需要显式启用 `wxExperiments=1`。[Alpha 历史交付](./docs/development/WANXIANG_SUMING_V02_DELIVERY.md) · [逐项覆盖矩阵](./docs/development/WANXIANG_SUMING_V02_ALPHA_MATRIX.md)
 
 R1「山海入世」在 G5/P1 主线上接入 Opus V1→V1.3 原始美术历史：Three 默认使用低饱和三界、浮岛云层、幽冥立体线刻与自然雕刻。界面依照本地 Opus《玄门秘卷》原型，以印令、符箓、纸卷书架和摊开的命簿呈现正式游戏；创世菜单、稳定人物肖像和执伞卜算子插画接入现有处理器。启动后先显示山河菜单，可继续、创世或选择真实存档；菜单开启时暂停模拟。操作见 [玩家指引](./PLAYER_GUIDE.md)，来源、验收与保留边界见 [R1 集成记录](./docs/development/R1_ART_UI_INTEGRATION.md)。
 
 截至 2026-10-19 的 P0 合流中，G2.5 PR #26、G2.6 PR #27、G5 PR #28 已按依赖顺序通过 Merge Commit 接纳。对应合流提交为 `59cd08d`、`9ec8ec7`、`3dabf8c`，保留 main → G2.5 → G2.6 → G5 的 Git 祖先关系。
 
-正式主线现包含 G2.5 洗髓、主题机缘与突破异象，G2.6 WASD/视界操作、聚落水灾与众生表现，以及 G5 GPU 地形、水面与植被更新优化。P1（PR #29）接纳规则格网地形拾取与大范围高度变化时的植被重建错峰；水面索引合并因总上传字节和更新 CPU 变差而回退。G5 默认使用 GPU 路径，3D CPU 对照/回退 URL 为 `?renderer=3d&terrain=cpu&water=cpu`；定向检查为 `npm run test:g5`，测量与限制见 [HANDOFF](./HANDOFF.md)。
+本分支保留 G2.5 主题机缘与突破异象，G2.6 WASD/视界操作、聚落水灾与众生表现，以及 G5 GPU 地形、水面与植被更新优化。P1（PR #29）接纳规则格网地形拾取与大范围高度变化时的植被重建错峰；水面索引合并因总上传字节和更新 CPU 变差而回退。G5 默认使用 GPU 路径，3D CPU 对照/回退 URL 为 `?renderer=3d&terrain=cpu&water=cpu`；定向检查为 `npm run test:g5`，测量与限制见 [HANDOFF](./HANDOFF.md)。
 
 **P1 指定场景已验收**：AMD Radeon 610M、Edge 155、广卷 512×320、DPR 1、模拟 ×2 的真实 GPU 浏览器对照中，基线/候选 RAF P95 为 27.9/27.8 ms，超过 50 ms 的 RAF 间隔为 20/14 次，均无超过 100 ms 的间隔。P1 的主要收益是降低地形拾取 CPU 成本；静止鼠标的 A/B 样本不能证明整体 FPS 大幅提升。Intel UHD 730 上 G5 时期约 1.07 s 的长帧尚未通过同条件复测确认消除；DPR 2、其他显卡与更长期负载仍未验证。两版本模拟推进量并非严格一致；GPU 提交时间、CPU 帧耗时和 RAF 间隔是不同指标。因此这项通过仅覆盖已测场景，不能据此宣称项目整体性能问题已经解决。详见 [P1 长帧专项](./docs/development/P1_G5_LONGFRAME.md)。
 
@@ -26,7 +28,7 @@ R1「山海入世」在 G5/P1 主线上接入 Opus V1→V1.3 原始美术历史�
 
 **G8-M1「岁序归一」已完成正式合流**：PR #52 以合并提交 `06043766d937ac42e8f4a04305e256cf5b9a43ce` 接纳运行期 RNG 与时钟续跑、人口生态及跨界法宝修复。新档可恢复已保存的游标；旧档无法倒推出历史游标，地形仍为 16 位有损量化。固定种子 800 年终局 1400 生灵是单次样本，长期平衡及真实成熟世界性能仍待研究。见 [G8 合流记录](./docs/development/G8_M1_MERGE_REPORT.md) 与 [成熟世界基线](./docs/development/G8_MATURE_WORLD_BASELINE.md)。
 
-**WT-I1「万象同卷 · 众生可置」集成**：W0.1 #41 与 T0 #40 在同一正式游戏共存；左侧「生灵 → 万灵」直接选择类别和形态，Canvas/Three 与右侧图录同步。修士冷却后复行，交通独占远行移动权，生态与持粮行程共同存档。来源、验收与实际合流状态见 [WT-I1 交付记录](./docs/development/WTI1_INTEGRATION_DELIVERY.md)。下方候选描述保留来源阶段的历史范围，main 以集成 PR 状态为准。
+**WT-I1「万象同卷 · 众生可置」集成**：W0.1 #41 与 T0 #40 在同一正式游戏共存；左侧「生灵 → 万灵」直接选择类别和形态，Canvas/Three 与右侧图录同步。旧档行程仍独占移动权，生态与旧行程共同存档。来源、验收与实际合流状态见 [WT-I1 交付记录](./docs/development/WTI1_INTEGRATION_DELIVERY.md)。下方候选描述保留来源阶段的历史范围，main 以集成 PR 状态为准。
 
 **W0.1 来源 #41**：17类可投放生灵、真实道侣派生比翼、聚合捕食、地灵迁衰、十二道途及双renderer图录由WT-I1完整收纳。逐单位档位与保留边界见 [W0.1交付记录](./docs/development/W01_WANLING_DELIVERY.md)。
 
@@ -40,7 +42,7 @@ G2/G5 功能接纳不代表性能预算封板。PR #26～#28 已进入主线；P
 
 **RG2 开发入口**：最新候选与旧研究 PR 的分类见 [当前仓库状态](./docs/development/RG2_CURRENT_STATE.md)；网页端并行原型与 Codex 合流先遵循 [玩法扩展接入约定](./docs/development/FEATURE_EXTENSION_CONTRACT.md)。这两份文档不授权自动合并候选、删除分支或更改游戏机制。
 
-**T0 来源 #40**：真实运粮与修士远行由WT-I1完整收纳；普通游戏书架可派遣，`inkbox.html?scenario=t0` 保留明确标注的受控初始场景。规则与边界见 [T0交付记录](./docs/development/T0_TRANSIT_DELIVERY.md)。
+**T0 旧档兼容** 保留已扣粮、在途交割、受阻恢复与取消。普通书架不再派单，自动调度已移除。受控场景 `inkbox.html?scenario=t0` 仅供兼容性验证。详见 [T0 历史交付](./docs/development/T0_TRANSIT_DELIVERY.md)。
 
 ## 仓库治理 RG-P1～P4（2026-10-17 收官）
 

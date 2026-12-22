@@ -186,27 +186,51 @@ export function resolvePlaneSubject(world, plane, ref) {
   return { kind: 'house', plane, x, y, subject, village, structType, world };
 }
 
-const siteState = { open: '机缘尚存，等待修士自行赴事', exploring: '已有修士赴事', dormant: '资源耗尽，旧址沉寂' };
 const siteResources = { inheritance: '前人功法', dragonBone: '龙骨', phoenixFeather: '凤羽', godFragment: '神骨碎片', artifact: '无主法宝' };
 const yearAndMonth = day => `第 ${Math.floor(day / 360) + 1} 年 ${Math.floor(day % 360 / 30) + 1} 月`;
 
+export const opportunityParticipantLabel = status => status === 'travel' ? '正在前往' : '已到达';
+
+export function readOpportunityObservation(world, site) {
+  const snapshot = siteExplorationSnapshot(world, site);
+  if (!snapshot) return null;
+  const scene = world.wanxiang?.encounters?.find(row => row.siteId === site.id && row.stage === 'open');
+  // A settled arrival can remain in the same open scene while others travel.
+  const participants = (scene?.participants || [])
+    .filter(row => !row.settled && (row.stage === 'travel' || row.stage === 'arrived'))
+    .map(row => ({ status: row.reached ? 'arrived' : row.stage, actor: row.actor ? { ...row.actor } : null }));
+  const history = snapshot.history.filter(row => Number.isFinite(row.day) && typeof row.text === 'string' && row.text.trim());
+  const results = history.filter(row => row.status === 'success' || row.status === 'failure');
+  const summary = participants.length ? '已有修士赴事'
+    : snapshot.status === 'dormant' ? '资源耗尽，旧址沉寂'
+      : history.length ? '机缘尚存，当前无人赴事' : '机缘尚存，尚无人来赴事';
+  return { ...snapshot, participants, history, results, summary,
+    sceneId: participants.length ? scene.id : null, sceneDay: participants.length ? scene.startDay : null };
+}
+
 function opportunityRows(world, site, rows) {
   const links = new Map();
-  const snapshot = siteExplorationSnapshot(world, site);
+  const snapshot = readOpportunityObservation(world, site);
+  const addActor = actor => {
+    const key = storyRefKey(actor);
+    if (actor?.kind === 'person' && key && Number.isSafeInteger(actor.incarnation) && Object.hasOwn(actor, 'identitySince')) {
+      links.set(key, { ref: actor, text: `查看 ${actor.name || '参与者'} 命簿` });
+    }
+  };
   if (snapshot) {
-    rows.push(['近况', siteState[snapshot.status]]);
+    rows.push(['近况', snapshot.summary]);
     const contents = Object.entries(siteResources).filter(([key]) => snapshot.resources[key]).map(([, label]) => label);
     if (contents.length) rows.push(['可取资源', contents.join('、')]);
-    if (snapshot.explorationRemaining !== null) rows.push(['余下探索机会', String(snapshot.explorationRemaining)]);
+    if (Number.isFinite(snapshot.explorationRemaining)) rows.push(['余下探索机会', String(snapshot.explorationRemaining)]);
     for (const { status, actor } of snapshot.participants) {
-      rows.push([status === 'travel' ? '正在前往' : '已到达', actor?.name || '人物失考']);
-      if (actor) links.set(storyRefKey(actor), { ref: actor, text: `查看 ${actor.name || '参与者'} 命簿` });
+      rows.push([opportunityParticipantLabel(status), actor?.name || '人物失考']);
+      addActor(actor);
     }
     const latest = snapshot.history.slice(-4).reverse();
     if (latest.length) rows.push(['@section', '探索记录']);
     for (const { day, actor, text } of latest) {
       rows.push(['@history', `${yearAndMonth(day)} · ${actor?.name || '身份失考'} · ${text}`]);
-      if (actor) links.set(storyRefKey(actor), { ref: actor, text: `查看 ${actor.name || '参与者'} 命簿` });
+      addActor(actor);
     }
   } else if (site.kind === 'cave') {
     rows.push(['近况', siteHasContent(site, world) ? '仍有可探索遗泽' : '资源已尽，旧址沉寂']);
@@ -255,7 +279,7 @@ export function planeSubjectInspectRows(picked, ctx = {}) {
     rows = [['地点', s.name || '无名地点'], ['类型', {secret:'秘境',cave:'洞府',formation:'阵法',ruin:'遗迹'}[s.kind] || String(s.kind || '未知')]];
     if(Number.isFinite(s.x)&&Number.isFinite(s.y)) rows.push(['落点', `（${s.x}，${s.y}）`]);
     if(Number.isFinite(s.age)) rows.push(['存续', `${Math.floor(s.age/360)} 年`]);
-    if(Number.isFinite(s.visits)) rows.push(['访问', String(s.visits)]);
+    if(!s.playerPlanted && Number.isFinite(s.visits)) rows.push(['访问', String(s.visits)]);
     for(const [field,label] of [['sub','形态'],['omen','异象'],['element','五行'],['reward','机缘'],['note','记述']])
       if(s[field] != null && s[field] !== '') rows.push([label, field==='sub'
         ? SECRET_REALMS.find(kind=>kind.key===s.sub)?.name || String(s.sub)

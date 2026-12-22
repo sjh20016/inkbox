@@ -72,7 +72,7 @@ async function captureFocusedStyle(fixture, style, renderer, stats) {
     if(!window.__g2ReleaseFrame)throw Error('photograph requires the owned completed product frame');
     if(${JSON.stringify(renderer)}==='3d'){
       const r=k.render3d.renderer,s=r.stages.get('mortal'),rig=r.cameraRig;
-      const elevation=(s.elevation.at(hit.fromX,hit.fromY)+s.elevation.at(hit.x,hit.y))/2+.17;
+      const elevation=(s.elevation.at(hit.fromX,hit.fromY)+s.elevation.at(hit.x,hit.y))/2+.60;
       const p=r.coordinates.worldToRender(x,y,elevation);
       rig.cancelFocus();rig.controls.target.set(p.x,p.y,p.z);
       rig.camera.position.set(p.x+135,p.y+195,p.z+180);rig.camera.lookAt(p.x,p.y,p.z);
@@ -88,7 +88,7 @@ async function captureFocusedStyle(fixture, style, renderer, stats) {
     const items=k.stage.snapshotPlane('mortal').items.filter(i=>i.kind==='combat'&&(i.subjectId===id||i.targetId===id));
     let ndc=null,batchCenterError=null,pixelDelta=0,glError=0;
     if(k.render3d?.active){const r=k.render3d.renderer,s=r.stages.get('mortal'),i=items.find(x=>x.data.style===style);
-      if(i){const p=r.coordinates.worldToRender((i.data.fromX+i.x)/2,(i.data.fromY+i.y)/2,(s.elevation.at(i.data.fromX,i.data.fromY)+s.elevation.at(i.x,i.y))/2+.17),c=r.cameraRig.camera;
+      if(i){const p=r.coordinates.worldToRender((i.data.fromX+i.x)/2,(i.data.fromY+i.y)/2,(s.elevation.at(i.data.fromX,i.data.fromY)+s.elevation.at(i.x,i.y))/2+.60),c=r.cameraRig.camera;
         c.updateMatrixWorld(true);const m=c.matrixWorldInverse.elements,q=c.projectionMatrix.elements;
         const vx=m[0]*p.x+m[4]*p.y+m[8]*p.z+m[12],vy=m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13],vz=m[2]*p.x+m[6]*p.y+m[10]*p.z+m[14],vw=m[3]*p.x+m[7]*p.y+m[11]*p.z+m[15];
         const cx=q[0]*vx+q[4]*vy+q[8]*vz+q[12]*vw,cy=q[1]*vx+q[5]*vy+q[9]*vz+q[13]*vw,cw=q[3]*vx+q[7]*vy+q[11]*vz+q[15]*vw;ndc=[cx/cw,cy/cw];
@@ -118,14 +118,32 @@ async function captureFocusedStyle(fixture, style, renderer, stats) {
     const path=await screenshot(`${renderer}-combat-${style}`);
     return {captured,observed,path};
 }
+async function toggleCombatFx() {
+  if (await page('return document.querySelector("#r1Settings").hidden;')) await click('[aria-controls="r1Settings"]');
+  await click('#inkCombatFx');
+  await click('#r1Settings header button');
+}
+async function realmProbe(button) {
+  if (!await page("return !!document.querySelector('#r1NativeArts')?.getClientRects().length;")) {
+    await click('#r1ThreeRack [data-r1-group="view"]');
+  }
+  const selector='#r1NativeArts details:has([data-probe="upper"])';
+  if (!await page(`return document.querySelector(${JSON.stringify(selector)}).open;`)) await click(selector+' > summary');
+  await click('#r1NativeArts [data-probe="'+button+'"]');
+  if (await page("return !!document.querySelector('#r1NativeArts')?.getClientRects().length;")) {
+    await click('#r1NativeArts .r1-arts-head button');
+  }
+}
 async function click(selector) {
-  const p = await page(`const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.disabled)throw Error('missing control '+${JSON.stringify(selector)});if(e.closest('.rail,.g1-character__body'))e.scrollIntoView({block:'nearest'});await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);const r=e.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};`);
+  const p = await page(`const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.disabled)throw Error('missing control '+${JSON.stringify(selector)});if(e.closest('.rail,.g1-character__body,.r1-arts-sheet,#r1Settings'))e.scrollIntoView({block:'nearest'});await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,h=document.elementFromPoint(x,y);
+  if((e.closest('#r1Settings')||e.getAttribute('aria-controls')==='r1Settings')&&!e.contains(h)) throw Error('Click intercepted '+e.outerHTML.slice(0,120)+' at '+x+','+y+' by '+h?.outerHTML.slice(0,150));
+  return{x,y};`);
   await browser.click(p.x, p.y);
 }
 async function awaitFrames(n = 3) { await page(`return (async()=>{for(let i=0;i<${n};i++)await new Promise(requestAnimationFrame);return true})()`); }
 function combatExpression(count = 6) { return combatFixtureExpression({ count, roots, seed: 673231 }); }
 async function prepareWorld(preset = 'small', seed = 673231, count = 18) {
-  const prior = await page(`const k=window.inkbox;k.setSpeed(0);const old=k.world;k.newWorld(${JSON.stringify(preset)},${seed});return {priorSeed:old.seed,priorEntities:old.entities.length,preset:k.presetKey,seed:k.world.seed};`);
+  const prior = await page(`const k=window.inkbox;k.creationMenu.close();k.setSpeed(0);const old=k.world;k.newWorld(${JSON.stringify(preset)},${seed});return {priorSeed:old.seed,priorEntities:old.entities.length,preset:k.presetKey,seed:k.world.seed};`);
   assert(await browser.waitFor(`return window.inkbox.lastTime>0 && window.inkbox.world.seed===${seed} && (!window.inkbox.render3d?.active || window.inkbox.render3d.renderer.world===window.inkbox.world)`,{timeoutMs:30000}), 'new World did not reach a normal product frame / renderer adoption');
   await awaitFrames(2);
   const guide=await page('return document.querySelector("#inkBusanziToggle")?.getAttribute("aria-expanded")==="true"');
@@ -212,7 +230,7 @@ try {
   await check('Canvas combat toggle suppresses only FX while simulation keeps fighting', async () => {
     const checkbox = await page(`const e=document.querySelector('#inkCombatFx');return e?{checked:e.checked,disabled:e.disabled}:null;`);
     assert(checkbox && checkbox.checked && !checkbox.disabled, `combat toggle absent/disabled: ${JSON.stringify(checkbox)}`);
-    await click('#inkCombatFx');
+    await toggleCombatFx();
     const off = await page(`return {checked:document.querySelector('#inkCombatFx').checked,enabled:window.inkbox.stage.combatEnabled};`);
     assert.equal(off.enabled, false); assert.equal(off.checked, false);
     const before = await page(`return (await import('./src/inkbox/sim/presentation.js')).combatPresentationStats(window.inkbox.world);`);
@@ -221,10 +239,10 @@ try {
       stage:k.stage.stats,items:k.stage.snapshotPlane('mortal').items.filter(i=>i.kind==='combat').length};`);
     assert(after.source.hits > before.hits, `simulation did not continue while FX disabled: ${JSON.stringify({before,after})}`);
     assert.equal(after.stage.combatActive, 0); assert.equal(after.items, 0);
-    await click('#inkCombatFx'); const restored = await page('return window.inkbox.stage.combatEnabled');
+    await toggleCombatFx(); const restored = await page('return window.inkbox.stage.combatEnabled');
     assert.equal(restored, true); return { checkbox, off, before, after, restored };
   });
-  await check('Formal beast and cultivator fight through normal hostility without injected attacks', async () => {
+  await check('An ordinary beast and cultivator in melee range generate no unprovoked combat', async () => {
     const world=await page("const k=window.inkbox;k.setSpeed(0);k.newWorld('small',673234);return {seed:k.world.seed};");
     assert.equal(world.seed,673234);
     assert(await browser.waitFor('return window.inkbox.lastTime>0&&window.inkbox.world.seed===673234',{timeoutMs:30000}));
@@ -232,25 +250,23 @@ try {
     const fixture=await page(beastCombatFixtureExpression({roots}));
     assert.equal(fixture.beast.sp,'beast');assert.equal(fixture.beast.level,30);assert.equal(fixture.cultivator.level,30);
     assert(fixture.priorEntitiesRetained);
-    try {
-      const stepped=await page(`const k=window.inkbox,w=k.world,s=await import('./src/inkbox/sim/presentation.js'),
-        r=await import('./src/inkbox/core/runtimeEvents.js'),ids=window.__g2BeastActors,before=s.combatPresentationStats(w),beastId=ids[1];let matched=[];
-        for(let n=0;n<48&&!matched.length;n++){k.advanceDays(.5);matched=r.peekRuntimeEvents(w).filter(e=>e.type==='combat-hit'&&(e.subjectId===beastId||e.targetId===beastId));}
-        if(!matched.length)throw Error('No real beast hit through ordinary hostility');
-        const event=matched[0],x=(event.data.fromX+event.x)/2,y=(event.data.fromY+event.y)/2,i=w.idx(Math.floor(x),Math.floor(y)),h=w.height[i]||0;
-        k.camera.focusOn(x,y-(k.camera.relief?h*k.camera.reliefScale:0),{zoom:26,duration:0});
-        ${HOLD_AFTER_PAINT}
-        const actors=ids.map(id=>{const e=w.entities.find(e=>e.id===id);return{id:e.id,sp:e.sp,level:e.level,hp:e.hp,madUntil:e.madUntil}});
-        return {before,source:s.combatPresentationStats(w),actors,events:matched,day:w.day,queue:r.runtimeEventStats(w),
-          items:k.stage.snapshotPlane('mortal').items.filter(i=>i.kind==='combat').map(i=>({subjectId:i.subjectId,targetId:i.targetId,style:i.data.style})),focus:{x,y}};`);
-      const beastId=fixture.beast.id,beastEvent=stepped.events.find(e=>e.subjectId===beastId||e.targetId===beastId);
-      assert(beastEvent);
-      assert(stepped.source.hits>stepped.before.hits);
-      assert(stepped.actors.some(a=>a.sp==='beast'&&a.id===beastId&&a.hp<fixture.beast.hp),`beast took no real damage: ${JSON.stringify(stepped)}`);
-      assert(stepped.actors.every(a=>a.madUntil===0),'fixture unexpectedly used madness hostility');
-      assert(stepped.items.some(i=>i.subjectId===beastId||i.targetId===beastId),`beast hit not visible in product snapshot: ${JSON.stringify(stepped)}`);
-      await screenshot('beast-combat');return {world,fixture,stepped,beastEvent};
-    }finally{await releaseFrames();}
+    const stepped=await page(`const k=window.inkbox,w=k.world,s=await import('./src/inkbox/sim/presentation.js'),
+      r=await import('./src/inkbox/core/runtimeEvents.js'),ids=window.__g2BeastActors,before=s.combatPresentationStats(w);
+      const [a,b]=ids.map(id=>w.entities.find(e=>e.id===id));
+      const distance=Math.hypot(a.x-b.x,a.y-b.y),events=[];
+      for(let n=0;n<48;n++){
+        k.advanceDays(.5);
+        events.push(...r.peekRuntimeEvents(w).filter(e=>e.type==='combat-hit'&&(e.subjectId===b.id||e.targetId===b.id)));
+      }
+      return {before,source:s.combatPresentationStats(w),distance,events,day:w.day,alive:[a.hp>0,b.hp>0],
+        fighting:[a.state,b.state].includes('fight'),mad:[a.madUntil,b.madUntil]};`);
+    assert(stepped.distance<=1.6);
+    assert.deepEqual(stepped.events,[]);
+    assert.deepEqual(stepped.alive,[true,true]);
+    assert.deepEqual(stepped.mad,[0,0]);
+    assert.equal(stepped.fighting,false);
+    assert.equal(stepped.source.hits,stepped.before.hits);
+    await screenshot('beast-neutral');return {world,fixture,stepped};
   });
   await check('Product save/load replaces World and does not serialize combat counters', async () => {
     const before = await page(`window.__g2SavedWorld=window.inkbox.world;return {day:window.inkbox.world.day,entities:window.inkbox.world.entities.length};`);
@@ -331,7 +347,7 @@ try {
     return {fixture,stats,three,closeups};
   });
   await check('3D checkbox disables combat FX without changing actual HP-hit simulation', async () => {
-    await click('#inkCombatFx');
+    await toggleCombatFx();
     let state=await page('return {enabled:window.inkbox.stage.combatEnabled,checked:document.querySelector("#inkCombatFx").checked}');
     assert.equal(state.enabled,false);
     const before=await page(`return (await import('./src/inkbox/sim/presentation.js')).combatPresentationStats(window.inkbox.world);`);
@@ -340,17 +356,25 @@ try {
       combat:k.render3d.renderer.stages.get('mortal').fxProbe.stats.combat,stage:k.stage.stats};`);
     assert(after.source.hits>before.hits); assert.equal(after.combat.combatActive,0);assert.equal(after.combat.drawCalls,0);
     assert.equal(after.stage.combatActive,0);
-    await click('#inkCombatFx'); await page('window.inkbox.advanceDays(1);return true');await awaitFrames(5);
+    await toggleCombatFx();
+    // Previous opponents may already be retreating. Create fresh rivals in
+    // this same world and observe the first real frame after the next hit.
+    const fresh = await page(combatExpression(6));
+    assert(fresh.originalEntitiesRetained);
+    await page(`const r=window.inkbox.render3d.renderer;
+      r.focusOn(${fresh.actors[0].x},${fresh.actors[0].y},{duration:0},'mortal');return true`);
+    const resumed = await runCombat(.2, true);
+    assert(resumed.source.hits > after.source.hits, 'no fresh HP hit after re-enabling FX');
+    assert(resumed.actors.some(a => a.hp < a.maxHp), 'fresh rivals did not take damage');
+    assert(resumed.source.emitted > after.source.emitted, 'no combat event after re-enabling FX');
     const on=await page('return window.inkbox.render3d.renderer.stages.get("mortal").fxProbe.stats.combat');
-    assert(on.combatActive>0); return {off:{state,before,after},on};
+    assert(on.combatActive>0); return {off:{state,before,after},resumed,on};
   });
   await check('3D upper/nether windows route real upper tribulation lightning and native renderer toggle works', async () => {
-    const details=await page('const d=document.querySelector("#inkRender3DTools [data-probe=upper]").closest("details");return {open:d.open}');
-    if(!details.open)await click('#inkRender3DTools details:nth-of-type(2) summary');
-    await click('#inkRender3DTools [data-probe="upper"]');
+    await realmProbe('upper');
     let opened=await page('return window.inkbox.getRealmViewState()');
     assert(opened.open&&opened.targetPlane==='upper',JSON.stringify(opened));
-    await click('#inkCombatFx');
+    await toggleCombatFx();
     const trigger=await page(`return (async()=>{const k=window.inkbox,{initEntity}=await import('./src/inkbox/sim/cultivation.js'),
       {expToNext}=await import('./src/inkbox/core/cultivation.js'),{mulberry32}=await import('./src/inkbox/core/noise.js');
       const region=k.getRealmViewState().region,u=k.world.upper,x=(region.x0+region.x1)/2,y=(region.y0+region.y1)/2;
@@ -371,17 +395,17 @@ try {
     assert(upper.chronicle.some(x=>x.kind==='tribulation'&&x.text.includes(trigger.id.toString())||x.kind==='tribulation'&&x.text.includes('G2 3D upper bottleneck')),
       `live upper Chronicle missing this real tribulation: ${JSON.stringify({triggerChronicle:trigger.chronicle,live:upper.chronicle})}`);
     await releaseFrames();
-    await click('#inkCombatFx');
-    await click('#inkRender3DTools [data-probe="nether"]');
+    await toggleCombatFx();
+    await realmProbe('nether');
     const nether=await page('return window.inkbox.getRealmViewState()');
     assert(nether.open&&nether.targetPlane==='nether',JSON.stringify(nether));
-    await click('#inkRender3DTools [data-probe="close"]');
+    await realmProbe('close');
     const closed=await page('return window.inkbox.getRealmViewState().open');assert.equal(closed,false);
     const modeBefore=await page('return {active:window.inkbox.render3d.active,canvasHidden:getComputedStyle(document.querySelector("#inkCanvas")).visibility==="hidden"}');
     await click('#inkRender3DTools [data-action="toggle"]');
     const canvas=await page('return {active:window.inkbox.render3d.active,canvasHidden:getComputedStyle(document.querySelector("#inkCanvas")).visibility==="hidden"}');
     assert.equal(canvas.active,false);assert.equal(canvas.canvasHidden,false);
-    await click('#inkRender3DTools [data-action="toggle"]');
+    await click('#r1CanvasView button[title="进入立体沙盘，保留当前世界"]');
     assert(await browser.waitFor('return window.inkbox.render3d.active===true&&getComputedStyle(document.querySelector("#inkCanvas")).visibility==="hidden"===true',{timeoutMs:15000}),
       '3D host did not restore after native Canvas/3D toggle');
     const restored=await page('return {active:window.inkbox.render3d.active,canvasHidden:getComputedStyle(document.querySelector("#inkCanvas")).visibility==="hidden"}');

@@ -1,5 +1,5 @@
 // Real GPU Edge/CDP acceptance in the product page. The explicit T0 fixture
-// only supplies initial conditions; requests/edit/save/load use native controls.
+// supplies initial conditions and legacy journeys. Terrain, save and load use native controls.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -17,6 +17,12 @@ async function click(selector){
  const p=await js(`const e=[...document.querySelectorAll(${JSON.stringify(selector)})].find(e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&!e.hidden;});if(!e)throw Error('No visible '+${JSON.stringify(selector)});e.scrollIntoView({block:'center',behavior:'instant'});await new Promise(requestAnimationFrame);const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,h=document.elementFromPoint(x,y);if(h!==e&&!e.contains(h))throw Error('Occluded '+${JSON.stringify(selector)}+' by '+h?.outerHTML.slice(0,120));return {x,y};`);
  await browser.click(p.x,p.y);report.actions.push({selector,...p});
 }
+async function openDirectory(){
+  if(await js('return !document.querySelector("#r1VolumeTab-place").getClientRects().length;'))await click('#inkExperienceOpen');
+  await click('#r1VolumeTab-place');
+  const directory='.r1-observation-disclosure:has(#inkTransitPanel)';
+  if(!await js('return document.querySelector("'+directory+'").open;'))await click(directory+' > summary');
+}
 async function values(fields){await js(`${Object.entries(fields).map(([s,v])=>`{const e=document.querySelector(${JSON.stringify(s)});if(!e)throw Error('Missing input');e.value=${JSON.stringify(String(v))};if(e.value!==${JSON.stringify(String(v))})throw Error('Missing option');e.dispatchEvent(new Event('change',{bubbles:true}));}`).join('')}return true;`);}
 async function shot(name){const file=await browser.screenshot(path.join(out,`${name}.png`));report.screenshots.push(file);}
 async function facts(){return js(`const w=inkbox.world,s=w.transit;return {day:w.day,seed:w.seed,plane:inkbox.render3d?.renderer?.activePlane,three:!!inkbox.render3d?.active,journeys:(await import('./src/inkbox/world/transitState.js')).readTransitJourneys(w),ledger:s&&{...s.ledger},villages:w.villages.map(v=>({id:v.id,name:v.name,food:v.food,pop:v.pop})),people:w.entities.filter(e=>[1,2,3,13].includes(e.id)).map(e=>({id:e.id,age:e.age,lifespan:e.lifespan,village:e.village,faction:e.faction,x:e.x,y:e.y,hp:e.hp})),geo:(await import('./src/inkbox/world/transitGeography.js')).transitGeographyStats(w)};`);}
@@ -29,19 +35,18 @@ try{
  const initial=await facts();check('controlled real villages and cultivator',initial.villages.length===2&&initial.people.some(e=>e.id===13),initial);
  const routesBefore=await js(`const m=await import('./src/inkbox/world/transitGeography.js'),a=inkbox.world.villages[0],b=inkbox.world.villages[1];return {land:m.planTransitRoute(inkbox.world,a,b).ok,water:m.planTransitRoute(inkbox.world,a,b,{mode:'water'}).ok};`);
  check('initial editable land bridge',routesBefore.land,routesBefore);
- await click('#inkTransitPanel summary');await shot('01-canvas-real-start');
+ await openDirectory();await click('#inkTransitPanel summary');await shot('01-canvas-real-start');
  await click('[data-transit-edit="cut"]');
  const cut=await js(`const m=await import('./src/inkbox/world/transitGeography.js'),w=inkbox.world;return {land:m.planTransitRoute(w,w.villages[0],w.villages[1]).ok,water:m.planTransitRoute(w,w.villages[0],w.villages[1],{mode:'water'}).ok};`);
  check('native power cuts land but preserves water passage',!cut.land&&cut.water,cut);
- await values({'#inkTransitPanel form[data-kind="cargo"] [name="fromVillageId"]':1,'#inkTransitPanel form[data-kind="cargo"] [name="toVillageId"]':2});
- await click('#inkTransitPanel form[data-kind="cargo"] button[type="submit"]');
- check('one native cargo dispatch',await browser.waitFor('return inkbox.world.transit?.journeys?.some(j=>j.kind==="cargo");',{timeoutMs:10000}));
+ check('manual dispatch forms are retired',await js('return !document.querySelector("#inkTransitPanel form");'));
+ check('compatibility fixture seeds one cargo journey',await js(`const {requestCargoJourney}=await import('./src/inkbox/sim/transit.js');
+   return inkbox.dispatchTransit(()=>requestCargoJourney(inkbox.world,{fromVillageId:1,toVillageId:2,food:24})).ok;`));
  const loaded=await facts(),ship=loaded.journeys.find(j=>j.kind==='cargo');
  check('food debited once and held in journey',loaded.villages[0].food===initial.villages[0].food-24&&loaded.villages[1].food===initial.villages[1].food&&ship.cargo.food===24,loaded);
  report.shipId=ship.id;report.sailorId=ship.actorId;
- await values({'#inkTransitPanel form[data-kind="person"] [name="actorId"]':13,'#inkTransitPanel form[data-kind="person"] [name="toVillageId"]':2});
- await click('#inkTransitPanel form[data-kind="person"] button[type="submit"]');
- check('one native flight dispatch',await browser.waitFor('return inkbox.world.transit.journeys.some(j=>j.kind==="person");',{timeoutMs:10000}));
+ check('compatibility fixture seeds one flight',await js(`const {requestPersonJourney}=await import('./src/inkbox/sim/transit.js');
+   return inkbox.dispatchTransit(()=>requestPersonJourney(inkbox.world,{actorId:13,toVillageId:2})).ok;`));
   await advance(6);
   const airborne=await facts(),airborneJourney=airborne.journeys.find(j=>j.kind==='person');
   check('real cultivator is observed in flight before arrival',airborneJourney.status==='active'&&airborneJourney.legMode==='air'&&airborneJourney.progress>5,airborne);
@@ -68,7 +73,7 @@ try{
   check(`direct ${plane} with correct transit visibility`,state.plane===plane&&state.ui===plane&&(plane==='mortal'||state.shipHidden),state);
  }
  check('realm switches do not settle journeys',JSON.stringify((await facts()).journeys)===beforeSwitch);
- await click('[data-transit-edit="dam"]');await advance(1);
+ await openDirectory();await click('[data-transit-edit="dam"]');await advance(1);
  let blocked=await facts();const held=blocked.journeys.find(j=>j.id===ship.id);
  check('real sea dam blocks the same ship without delivering',held.status==='blocked'&&held.cargo.food===24&&blocked.ledger.delivered===0,blocked);
  await shot('04-blocked-sea-and-held-food');
@@ -81,7 +86,7 @@ try{
  const reloaded=await facts();check('blocked voyage cargo and identity survive real compressed reload',JSON.stringify(reloaded.journeys)===JSON.stringify(saved.journeys)&&JSON.stringify(reloaded.ledger)===JSON.stringify(saved.ledger),reloaded);
  await advance(3);blocked=await facts();const still=blocked.journeys.find(j=>j.id===ship.id);
  check('blocked time does not move ship or duplicate food',still.status==='blocked'&&JSON.stringify(still.position)===JSON.stringify(held.position)&&still.cargo.food===24&&blocked.ledger.delivered===0,blocked);
- await click('[data-transit-edit="reopen"]');await advance(1);
+ await openDirectory();await click('[data-transit-edit="reopen"]');await advance(1);
  let resumed=await facts();check('same loaded voyage resumes after real recut',resumed.journeys.find(j=>j.id===ship.id).status==='active'&&resumed.journeys.find(j=>j.id===ship.id).cargo.food===24,resumed);
  await shot('05-reopened-same-ship');
  for(let n=0;n<180&&resumed.journeys.find(j=>j.id===ship.id).status==='active';n++){await advance(1);resumed=await facts();}

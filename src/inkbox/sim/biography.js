@@ -226,12 +226,7 @@ export const KIND_TAG = Object.freeze({
   // （sites.js 六处全是 `'site'`）。留着会让下一个读这段代码的人以为
   // 「洞府 / 秘境的编年史条目已经归类好了」，其实永远不会命中。
   clan: 'person', relation: 'person', karma: 'person', ascend: 'person',
-  // `death` / `envoy` / `contest` / `beast` 都发生在**某一个具体的人**身上，
-  // 而 person 组里已经有 relation / karma / clan / ascend。尤其 `death` 与
-  // `ascend` 是同一组对照事件（这个人离世了，去的是上界还是幽冥），
-  // 分在两个 tag 上说不通。这 4 个曾经漏配，于是死讯、天外传承、丹道夺魁、
-  // 灵兽认主全都静默混进了「世界」筛选里。
-  death: 'person', envoy: 'person', contest: 'person', beast: 'person',
+  death: 'person',
   // 阶段三：被空间裂缝吞掉的凡人（`sim/rifts.js` 的「失踪」）。
   // 归 `person` 而不是 `world`：它与 `death` / `ascend` 是**同一组对照事件**——
   // 「这个人从这个世界上消失的第三种方式」（死了 / 飞升了 / 被缝吞了）。
@@ -262,7 +257,7 @@ export const KIND_TAG = Object.freeze({
   // 走的是同一条默认分支，所以**漏配是静默的**——不报错，只是少了几类事。
   // 补配时必须与已有的 `cultivate` 并列：`cultivate` 仍有大量写入方
   // （道途进阶、心魔、先天灵根来历、天授典籍），不能替换掉它。
-  cultivate: 'cultivation', artifact: 'cultivation',
+  cultivate: 'cultivation', cultivation: 'cultivation', artifact: 'cultivation',
   awaken: 'cultivation', dao: 'cultivation', daotrial: 'cultivation',
   tribulation: 'cultivation', breakthrough: 'cultivation',
   // 阶段四：天雷飞升（`sim/cultivation.js` 的 `stepThunderAscend`）。
@@ -1105,6 +1100,8 @@ function importantRelationsOfType(world, entity, type) {
 // ── 读：编年史筛选与导出 ───────────────────────────────────
 /** 一个 kind 属于哪个面板 tag（认不出的落到 world，理由见 KIND_TAG 的注释） */
 export function kindTag(kind) {
+  // Legacy individual rewards remain readable in existing chronicles.
+  if (kind === 'beast' || kind === 'contest' || kind === 'envoy') return 'person';
   return KIND_TAG[kind] || 'world';
 }
 

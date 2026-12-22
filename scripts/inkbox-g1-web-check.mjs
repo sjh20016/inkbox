@@ -4,6 +4,9 @@ import { cultivationProgress, statusLabel } from "../src/inkbox/ui/g1/presentati
 import { createWorldProgressView } from "../src/inkbox/ui/g1/presentation/worldProgressView.js";
 import { createWorldCreationInfoView, formatWorldCreationInfo } from "../src/inkbox/ui/g1/presentation/worldCreationInfo.js";
 import { portraitSvg } from "../src/inkbox/ui/g1/presentation/portraitGenerator.js";
+import { createCharacterController } from "../src/inkbox/g1/characterRuntime.js";
+import { TOOL_BY_ID } from "../src/inkbox/ui/tools.js";
+import { fixture } from "./inkbox-g1-fixtures.mjs";
 
 let checks = 0;
 function ok(condition, explanation) {
@@ -30,6 +33,13 @@ class Element {
   getAttribute(k) { return this.attributes[k] ?? null; }
   append(...items) {
     for (const item of items) { if (item.parentNode) item.remove(); item.parentNode = this; this.children.push(item); }
+  }
+  insertBefore(item, next) {
+    if (item === next) return;
+    if (item.parentNode) item.remove();
+    const index = next === null ? this.children.length : this.children.indexOf(next);
+    this.children.splice(index, 0, item);
+    item.parentNode = this;
   }
   replaceChildren(...items) {
     for (const child of this.children) child.parentNode = null;
@@ -170,6 +180,47 @@ const oldLog=log.length;buttons[0].click();eq(log.length,oldLog,"events removed"
 const again=createCharacterCardView(root,{onAction:event=>log.push(event)});
 again.render(base);eq(root.children.length,1,"remount");again.destroy();
 eq(root.children.length,0,"remount destroy");
+
+const legacy = fixture();
+const controller = createCharacterController({getWorld: () => legacy.world, brief: true});
+const legacyKey = `mortal:${legacy.entity.id}`;
+ok(controller.select(legacyKey).ok, "legacy person resolves");
+const requests = [];
+const compactCard = createCharacterCardView(root, {onMingpu: request => {
+  requests.push(request);
+  return controller.handleMingpu(request);
+}});
+compactCard.render(controller.current());
+actions(root, "expand")[0].click();
+const bookTabs = match(root, x => x.getAttribute("role") === "tab");
+eq(bookTabs.map(tab => tab.textContent).join("/"), "生平/档案/修持/因缘", "formal book has four reading tabs");
+eq(bookTabs[0].getAttribute("aria-selected"), "true", "formal book opens at retained biography");
+eq(actions(root, "edict").length, 0, "formal book has no personal edicts");
+compactCard.openReading("edit");
+eq(bookTabs[1].getAttribute("aria-selected"), "true", "legacy edit navigation opens the archive");
+const enableButton = () => match(root, x => x.tagName === "BUTTON" && x.textContent === "启用万象塑命 Alpha");
+eq(enableButton().length, 1, "legacy archive can enable Wanxiang");
+const retiredEnable = enableButton()[0];
+bookTabs[2].click();
+retiredEnable.click();
+ok(!legacy.world.wanxiang?.enabled, "inactive archive button cannot enable Wanxiang");
+bookTabs[1].click();
+enableButton()[0].click();
+await Promise.resolve();
+ok(legacy.world.wanxiang.enabled, "archive enables Wanxiang through the real controller");
+eq(requests.filter(x => x.type === "enable").length, 1, "enable targets the selected legacy person once");
+ok(!requests.some(x => ["begin", "preview", "commit"].includes(x.type)), "archive does not open an edit draft");
+eq(enableButton().length, 0, "already-enabled archive has no activation button");
+ok(root.textContent.includes("禀赋"), "archive keeps readable character facts");
+compactCard.destroy();
+controller.destroy();
+
+for (const id of ["plague", "manual", "ascend", "forbidden"]) {
+  ok(TOOL_BY_ID[id].playerHidden && typeof TOOL_BY_ID[id].apply === "function", `${id} remains callable as a hidden fixture`);
+}
+for (const id of ["root", "leyline", "secret", "cave", "heaven-law", "crisis"]) {
+  ok(TOOL_BY_ID[id] && !TOOL_BY_ID[id].playerHidden, `${id} remains a player tool`);
+}
 eq(cultivationProgress({exp:200,required:100,percent:200}).percent,100,"percentage capped");
 eq(cultivationProgress({exp:-1,required:100,percent:-1}).percent,0,"percentage clamped");
 const info=formatWorldCreationInfo({seed:"0",terrainName:"群山",mapSize:{width:384,height:240},

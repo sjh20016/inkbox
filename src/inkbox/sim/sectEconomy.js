@@ -75,6 +75,11 @@ function ownedSupply(world, sect, societies) {
   return { mortalAdults, suppliedPerDay };
 }
 
+function recruitmentSupported(practitioners, mortalAdults, potentialPerDay, provisions) {
+  return mortalAdults > 0 && potentialPerDay > 0
+    && provisions >= (practitioners + 1) * SECT_FOOD_PER_DISCIPLE_DAY * 30;
+}
+
 export function sectSupplyStatus(world, sect, societies = villageSocieties(world)) {
   const practitioners = members(world, sect);
   const { mortalAdults, suppliedPerDay: potentialPerDay } = ownedSupply(world, sect, societies);
@@ -87,8 +92,7 @@ export function sectSupplyStatus(world, sect, societies = villageSocieties(world
   return { practitioners, mortalAdults, suppliedPerDay, consumedPerDay,
     netPerDay: measured ? suppliedPerDay - consumedPerDay : null, reserveDays, potentialPerDay, demandPerDay,
     supplyCutOff: potentialPerDay <= 0,
-    canRecruit: mortalAdults > 0 && potentialPerDay > 0
-      && provisions >= (practitioners + 1) * SECT_FOOD_PER_DISCIPLE_DAY * 30,
+    canRecruit: recruitmentSupported(practitioners, mortalAdults, potentialPerDay, provisions),
     recruitedTotal: sect.economy?.recruited ?? null, sinceDay: sect.economy?.sinceDay ?? null,
     measuredDay: measured ? sect.economy.lastDay : null };
 }
@@ -153,9 +157,20 @@ export function recordSectDisciple(world, entity) {
 /** Real tribute, then finite upkeep. No entity creation or direct hunger damage. */
 export function stepSectEconomy(world, sect, dtDays, societies = villageSocieties(world)) {
   if (!(dtDays > 0)) return;
+  settleSectSupply(world, sect, dtDays, societies);
+}
+
+/** Settle tribute and upkeep, then report the supply facts used by the sect step. */
+export function settleSectSupply(world, sect, dtDays, societies) {
+  if (!(dtDays > 0)) {
+    const { canRecruit, demandPerDay } = sectSupplyStatus(world, sect, societies);
+    return { canRecruit, demandPerDay };
+  }
   const economy = ensureSectEconomy(sect);
   if (!Number.isFinite(economy.sinceDay)) economy.sinceDay = world.day - dtDays;
   let supplied = 0;
+  let mortalAdults = 0;
+  let potentialPerDay = 0;
   for (const village of world.villages) {
     if (village.faction !== sect.id || !sect.villages.includes(village.id)) continue;
     const s = withSupply(world, village, societies.get(village.id) || emptySociety());
@@ -164,8 +179,13 @@ export function stepSectEconomy(world, sect, dtDays, societies = villageSocietie
     village.food -= amount * FOOD_PER_PROVISION;
     sect.resources.provisions += amount;
     supplied += amount;
+    mortalAdults += s.mortalAdults;
+    // Tribute can exhaust the surplus. The reserve and tribute rate still apply.
+    if ((village.food || 0) > s.reserveFood) potentialPerDay += s.tributePerDay;
   }
-  const demand = members(world, sect) * SECT_FOOD_PER_DISCIPLE_DAY * dtDays;
+  const practitioners = members(world, sect);
+  const demandPerDay = practitioners * SECT_FOOD_PER_DISCIPLE_DAY;
+  const demand = demandPerDay * dtDays;
   const consumed = Math.min(Math.max(0, sect.resources.provisions), demand);
   sect.resources.provisions -= consumed;
   add(economy, 'supplied', supplied);
@@ -177,4 +197,6 @@ export function stepSectEconomy(world, sect, dtDays, societies = villageSocietie
   economy.lastSupplied = supplied;
   economy.lastConsumed = consumed;
   economy.lastDt = dtDays;
+  const provisions = Math.max(0, sect.resources.provisions || 0);
+  return { canRecruit: recruitmentSupported(practitioners, mortalAdults, potentialPerDay, provisions), demandPerDay };
 }

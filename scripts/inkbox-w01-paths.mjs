@@ -54,21 +54,47 @@ run('formation',({world})=>{const s={id:2,x:10.7,y:10.5,kind:'formation',age:80,
   assert.notEqual(daoActivityFor(s.world,s.actor.id)?.stage,'done');
 }
 run('artifact',({world,actor})=>{const a=forgeArtifact(world,actor,()=>.5);toGround(world,a,a.x,a.y);return a;},({actor,world},a)=>{assert.equal(a.ownerId,actor.id);assert.ok(!world.artifacts.includes(a));assert.equal(a.history.at(-1)[1],'found');});
-run('sword',({world,actor})=>{
-  world.seed=1; world.height.fill(.5); world.veg.fill(.8); world.moist.fill(.1);
+// Retired autonomous fights. The low-level sparring transaction remains
+// non-lethal and cannot ignite terrain when used by an explicit fixture.
+{
+  const {world,life,actor}=scene('sword');world.veg.fill(.8); world.moist.fill(.1);
   actor.level=10; actor.root={elements:['火']};
-  return targetEntity(world,'cultivator',{level:10,dao:{path:DAO_BY_KEY.sword,stage:0,progress:0}});
-},({world,actor},t)=>{
-  assert.ok(t.hp<100&&t.hp>0,`formal sparring causes nonlethal HP loss: ${t.hp}`);
+  const t=targetEntity(world,'cultivator',{level:10,dao:{path:DAO_BY_KEY.sword,stage:0,progress:0}});
+  assert.equal(stepDaoActivities(world,life),0);assert.equal(t.hp,100);
+  life.attack(actor,t,.01,{sparring:true});
+  assert.ok(t.hp<100&&t.hp>0);
   assert.equal(actor.kills,0); assert.equal(t.killedBy,undefined);
   assert.equal(world.fire.reduce((n,x)=>n+x,0),0,'fire-root sparring cannot ignite terrain');
-});
+}
+for (const resumed of [false,true]) {
+  const {world,life,actor}=scene('body'), wolf=unit(world,-1,'wolf');
+  wolf.x=actor.x+1.9;
+  stepDaoActivities(world,life);
+  if(!resumed) assert(stepDaoTravel(world,life,actor,.01));
+  const job=world.wanling.jobs.find(row=>row.actorId===actor.id);
+  assert.equal(job.stage,'travel');
+  if(resumed) { job.x=28; actor.tx=28; actor.ty=job.y; }
+  wolf.x=28;
+  assert.equal(stepDaoTravel(world,life,actor,.1),false);
+  assert.equal(job.stage,'done');
+  assert.equal(actor.tx,actor.x);
+  assert.equal(world.wanling.stats.daoActions||0,0);
+}
 run('body',({world})=>unit(world,-1,'wolf'),(_,u)=>{assert.equal(u.state,'flee');assert.notEqual(u.tx,u.x);});
 run('sound',({world})=>unit(world,-1,'wolf'),({world},u)=>assert.ok(world.wanling.effects.some(x=>x.kind==='calm'&&x.targetId===u.id)));
 run('buddha',({world})=>{world.wraiths=[{id:2000001,x:10.7,y:10.5,hp:10,name:'怨影'}];return world.wraiths[0];},({world})=>{assert.equal(world.wraiths.length,0);assert.equal(world.wraithLog.dissolved,1);});
 run('spirit',({world})=>unit(world,-1,'wood'),(_,u)=>{assert.ok(u.bondedBy>0);assert.equal(u.bondDay,30);});
-run('blood',({world,actor})=>{actor.karma=99;const v={id:51,x:10.7,y:10.5,hp:100,food:8,name:'村落'};world.villages.push(v);return v;},({actor},v)=>{assert.equal(v.food,7);assert.equal(actor.karma,100);});
-run('corpse',({world})=>{const s={id:17,x:10.7,y:10.5,kind:'ruin',visits:2,name:'荒冢'};world.sites.push(s);return s;},(_,s)=>assert.equal(s.visits,3));
+for (const path of ['blood','corpse']) {
+  const {world,actor,life}=scene(path);
+  const v={id:51,x:10.7,y:10.5,hp:100,food:8,name:'村落'};
+  const s={id:17,x:10.7,y:10.5,kind:'secret',visits:2,name:'阵眼'};
+  world.villages.push(v);world.sites.push(s);
+  assert.equal(stepDaoActivities(world,life),0);
+  const job={actorId:actor.id,path,stage:'travel',targetId:path==='blood'?51:17,targetKind:path==='blood'?'village':'site',startedDay:0};
+  world.wanling.jobs.push(job);
+  assert.equal(stepDaoTravel(world,life,actor,1),false);assert.equal(job.stage,'done');
+  assert.deepEqual([v.food,v.hp,actor.karma,actor.hp,s.visits,s.lastInvestigationDay],[8,100,0,100,2,undefined]);
+}
 run('soul',({world})=>{const g={id:2000002,x:10.7,y:10.5,hp:20,soulKind:'ghostCultivator',rancor:8,name:'怨魂'};world.wraiths=[g];return g;},(_,g)=>assert.ok(g.rancor<8&&g.hp<20));
 
 const paid=scene('alchemy'); const patient=targetEntity(paid.world);patient.hp=50;
@@ -122,4 +148,4 @@ for(let k=0;k<3;k++)assert.ok(forgeArtifact(untouched.world,untouched.actor,()=>
 const other=targetEntity(untouched.world,'cultivator',{level:8});
 const weakGround=forgeArtifact(untouched.world,other,()=>.5);toGround(untouched.world,weakGround,10.7,10.5);
 assert.equal(stepDaoActivities(untouched.world,untouched.life),0,'ineligible ground equipment is not selected');
-console.log('W0.1 dao paths: 12 grounded activities passed');
+console.log('W0.1 dao paths: live activities and retired jobs passed');

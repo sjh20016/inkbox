@@ -3,7 +3,6 @@ import { planeSubjectInspectRows, resolvePlaneSubject } from './realmInspector.j
 import { appendObjectStoryReader, navigateStoryRef, nearbyPeople } from './storyNavigation.js';
 import { settlementRuinMarkerId } from '../world/settlementIdentity.js';
 import { canAccess } from '../core/mapAccess.js';
-import { readTransitJourneys } from '../world/transitState.js';
 
 export function refreshLiveInspection(sandbox, panel) {
   const inspection = sandbox.liveInspection, world = sandbox.world;
@@ -40,8 +39,13 @@ export function inspectPlaneSubjectPanel(sandbox, planeId, ref, {refresh = false
   if (!refresh) sandbox.observationNavigation?.showObject(planeId,ref);
   const settlement = ['settlement', 'settlement-ruin', 'house'].includes(picked?.kind);
   const destinationId = picked?.kind === 'settlement' ? picked.subject.id : picked?.village?.id;
-  const cargo = destinationId && readTransitJourneys(world).filter(journey => journey.kind === 'cargo'
-    && journey.toVillageId === destinationId).sort((a,b) => b.updatedDay-a.updatedDay || b.id-a.id)[0];
+  const legacyJourneys = planeId === 'mortal' && destinationId ? world.transit?.journeys : null;
+  let cargo;
+  for (const journey of legacyJourneys || []) {
+    if (journey.kind !== 'cargo' || journey.toVillageId !== destinationId) continue;
+    if (!cargo || journey.updatedDay > cargo.updatedDay
+      || (journey.updatedDay === cargo.updatedDay && journey.id > cargo.id)) cargo = journey;
+  }
   const live = settlement || ['leyline', 'site', 'rift', 'faction'].includes(picked?.kind);
   sandbox.liveInspection = live ? { world, planeId, ref: { ...ref } } : null;
   panel.classList.toggle('settlement-card', settlement);
@@ -79,7 +83,7 @@ export function inspectPlaneSubjectPanel(sandbox, planeId, ref, {refresh = false
     panel.insertAdjacentHTML('beforeend', `<div class="inspect-section">来粮 #${cargo.id}</div><p class="inspect-history">第 ${Math.floor(cargo.updatedDay)} 日 · ${phrase}</p>`
       + (cargo.status === 'blocked' ? '<button type="button" class="inspect-link" data-inspect-cargo>查看当前航路</button>' : ''));
     panel.querySelector('[data-inspect-cargo]')?.addEventListener('click',() => {
-      const route=world === sandbox.world && readTransitJourneys(world).find(row => row.id===cargo.id && row.status==='blocked');
+      const route=world === sandbox.world && world.transit?.journeys?.find(row => row.id===cargo.id && row.status==='blocked');
       if (!route || !canAccess(world,route.position.x,route.position.y)) return;
       const {x,y}=route.position;
       if (sandbox.render3d?.active) sandbox.render3d.focusMortal(x,y,{duration:.6});

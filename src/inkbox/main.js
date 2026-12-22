@@ -126,7 +126,7 @@ import { createWanlingSelection } from './ui/wanlingSelection.js';
 import { removeWanling } from './sim/wanling.js';
 import { drawWanling } from './render/wanlingLayer.js';
 import { createTransitPanel } from './ui/transitPanel.js';
-import { requestCargoJourney, requestPersonJourney, cancelJourney } from './sim/transit.js';
+import { cancelJourney } from './sim/transit.js';
 import { installTransitScenario, isTransitScenario, applyTransitScenarioEdit, TRANSIT_SCENE_SEED } from './dev/transitScenario.js';
 import { personLifeRows } from './ui/personLifeFacts.js';
 import { sectSupplyFacts } from './ui/sectSupplyFacts.js';
@@ -402,16 +402,15 @@ class Sandbox {
       if (!this.committedAuthorityAvailable()) return;
       if(removeWanling(this.world,id)){this.publishCommittedEdit();this.qol.markDirty('intervention');this.notify('此生灵已收回，局部影响随之撤去',2400);}
     }});
+    const transitScene = new URLSearchParams(location.search).get('scenario') === 't0';
     this.transitPanel = createTransitPanel(this, {
-      cargo: args => this.dispatchTransit(() => requestCargoJourney(this.world, args)),
-      person: args => this.dispatchTransit(() => requestPersonJourney(this.world, args)),
+      diagnostic: transitScene,
       cancel: id => this.cancelTransit(id),
     });
     this.buildToolPanel();
     this.bindEvents();
     this.setupSectionToggles();
     this.resize();
-    const transitScene = new URLSearchParams(location.search).get('scenario') === 't0';
     this.newWorld(transitScene ? 'small' : this.presetKey,
       transitScene ? TRANSIT_SCENE_SEED : this.seed, transitScene ? { progressive: false } : {});
     if (transitScene) {
@@ -565,7 +564,7 @@ class Sandbox {
     if (!body || body.querySelector('[data-transit-scene]')) return;
     const box = document.createElement('div'); box.dataset.transitScene = 't0';
     const note = document.createElement('p'); note.className = 'transit-note';
-    note.textContent = 'T0 受控实验：先截陆桥，再运粮；船在途中时封海峡，重开水道后继续。岁月需运行。';
+    note.textContent = 'T0 受控实验：可截陆桥、封海峡或重开水道，观察夹具行程。';
     box.append(note);
     const controls = document.createElement('div'); controls.className = 'transit-actions';
     for (const [kind, label] of [['cut','截陆桥'],['dam','封海峡'],['reopen','重开水道']]) {
@@ -2568,7 +2567,7 @@ class Sandbox {
     const threeSpan = beginBreakdown('render.three');
     const rendered3d = this.render3d?.render(now);
     endBreakdown(threeSpan, { rendered: !!rendered3d });
-    this.transitPanel?.frame(now);
+    if (this.transitPanel?.projecting) this.transitPanel.frame();
     this.v02?.frame(now);
     if (rendered3d) return;
     canvasSpan = beginBreakdown('render.canvas');
@@ -2740,6 +2739,7 @@ class Sandbox {
     this.journal?.refresh(false);
     this.wanlingCodex?.refresh(false);
     this.wanlingSelection?.refresh();
+    this.transitPanel?.refresh();
     refreshLiveInspection(this, $('inkInspect'));
     this.v02?.update();
     this.observationNavigation?.refreshRealmStats();

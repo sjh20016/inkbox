@@ -1,41 +1,27 @@
-// 水墨沙盒 · 世界级事件
-//
-// 这些是「世界自己会发生的大事」：仙使下凡赐传承、丹道大会、秘境出世、
-// 禁术流传、灵兽认主，以及灾年。它们不需要玩家参与，但会让世界有节奏感。
-//
-// 来源：
-//   upperRealmSystem.js      仙使降临，每 150-250 年，5 类仙使
-//   alchemyContestSystem.js  丹道大会，30-50 年，5 异象
-//   secretRealmSystem.js     秘境出世，80-150 年
-//   immortalCaveSystem.js    洞府出世，60-120 年
-//   ancientFormationSystem.js 古阵现世，100 年冷却
-//   forbiddenTechniqueSystem.js 禁术，≥15 级，1% 概率
-//   spiritBeastSystem.js     灵兽认主，30 年冷却，4% 概率
-//   worldCrisisSystem.js     世界危机，第 45 年起年概率 0.5，最多 2 个并存
-
-import {
-  MANUALS, SPIRIT_BEASTS, FORBIDDEN_TECHNIQUES, CRISES,
-  SECRET_REALMS, FORMATIONS, narrate, pickFrom,
-} from '../core/lore.js';
-import { clamp } from '../core/noise.js';
+// 地点机缘与聚落灾祸由凡界共用的世界时钟推进。
+import { CRISES, narrate } from '../core/lore.js';
 import { spawnSecretRealm, spawnCave, spawnFormation } from './sites.js';
-import { addKarma } from './cultivation.js';
 import { placeOf } from './sects.js';
 import { damageSettlement, settlementHistory } from './settlementResilience.js';
 
-/** 仙使的类别。来源 upperRealmSystem.js:99-135 */
-const IMMORTAL_ENVOYS = Object.freeze([
-  { key: 'sword', name: '剑仙', manual: '太虚剑诀' },
-  { key: 'alchemy', name: '丹仙', manual: '万象丹经' },
-  { key: 'formation', name: '阵仙', manual: '阵法全书' },
-  { key: 'talisman', name: '符仙', manual: '破界符法' },
-  { key: 'loose', name: '散仙', manual: '五行遁术' },
-]);
+const HISTORY_LIMIT = 120;
 
-/** 丹道大会的五种异象。来源 alchemyContestSystem.js:4-10 */
-const ALCHEMY_OMENS = Object.freeze(['丹劫', '丹香', '丹灵', '丹霞', '丹鸣']);
+// Saved event data is JSON. Freeze each nested value before sharing history across snapshots.
+function freezeHistoryData(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freezeHistoryData(child);
+  }
+  return value;
+}
 
 export class WorldEvents {
+  #history;
+
+  get history() {
+    return this.#history;
+  }
+
   constructor(world, rng, savedState = null) {
     this.world = world;
     this.rng = rng;
@@ -45,6 +31,7 @@ export class WorldEvents {
 
   reset() {
     const rng = this.rng;
+    // 保留旧档字段与新世界的初始抽签顺序。退役计时器不再推进。
     this.envoyIn = 150 * 360 + rng() * 100 * 360;
     this.alchemyIn = 30 * 360 + rng() * 20 * 360;
     this.secretIn = 80 * 360 + rng() * 70 * 360;
@@ -53,7 +40,7 @@ export class WorldEvents {
     this.crisisIn = 45 * 360;
     this.nextEventId = 1;
     this.activeCrises = [];
-    this.history = [];
+    this.#history = Object.freeze([]);
     this.syncState();
   }
 
@@ -68,11 +55,12 @@ export class WorldEvents {
     this.nextEventId = Number.isInteger(state.nextEventId) && state.nextEventId > 0
       ? state.nextEventId : 1;
     this.activeCrises = Array.isArray(state.activeCrises)
-      ? state.activeCrises.map((entry) => this.normalizeCrisis(entry, 'active'))
+      ? structuredClone(state.activeCrises).map((entry) => this.normalizeCrisis(entry, 'active'))
       : [];
-    this.history = Array.isArray(state.history)
-      ? state.history.slice(-120).map((entry) => this.normalizeCrisis(entry, entry.status || 'resolved'))
-      : [];
+    this.#history = Array.isArray(state.history)
+      ? freezeHistoryData(structuredClone(state.history.slice(-HISTORY_LIMIT))
+        .map((entry) => this.normalizeCrisis(entry, entry?.status || 'resolved')))
+      : Object.freeze([]);
     const largestId = [...this.activeCrises, ...this.history]
       .reduce((largest, entry) => Math.max(largest, entry.id || 0), 0);
     this.nextEventId = Math.max(this.nextEventId, largestId + 1);
@@ -106,8 +94,8 @@ export class WorldEvents {
       caveIn: this.caveIn,
       formationIn: this.formationIn,
       crisisIn: this.crisisIn,
-      activeCrises: this.activeCrises.map((entry) => ({ ...entry })),
-      history: this.history.map((entry) => ({ ...entry })),
+      activeCrises: this.activeCrises.length ? structuredClone(this.activeCrises) : [],
+      history: this.history,
     };
   }
 
@@ -116,8 +104,8 @@ export class WorldEvents {
   }
 
   remember(entry) {
-    this.history.push({ ...entry });
-    if (this.history.length > 120) this.history.splice(0, this.history.length - 120);
+    const finished = freezeHistoryData(structuredClone(entry));
+    this.#history = Object.freeze([...this.history.slice(1 - HISTORY_LIMIT), finished]);
   }
 
   finishCrisis(entry, status, outcome, endedDay = this.world.day) {
@@ -156,21 +144,11 @@ export class WorldEvents {
     const world = this.world;
     const rng = this.rng;
 
-    this.envoyIn -= dtDays;
-    this.alchemyIn -= dtDays;
     this.secretIn -= dtDays;
     this.caveIn -= dtDays;
     this.formationIn -= dtDays;
     this.crisisIn -= dtDays;
 
-    if (this.envoyIn <= 0) {
-      this.envoyIn = 150 * 360 + rng() * 100 * 360;
-      this.sendEnvoy();
-    }
-    if (this.alchemyIn <= 0) {
-      this.alchemyIn = 30 * 360 + rng() * 20 * 360;
-      this.holdAlchemyContest();
-    }
     if (this.secretIn <= 0) {
       this.secretIn = 80 * 360 + rng() * 70 * 360;
       spawnSecretRealm(world, rng);
@@ -188,121 +166,7 @@ export class WorldEvents {
       this.maybeStartCrisis();
     }
 
-    this.stepForbidden();
-    this.stepSpiritBeasts(dtDays);
     this.stepCrises(dtDays);
-    this.syncState();
-  }
-
-  // ── 仙使下凡 ────────────────────────────────────────────
-  sendEnvoy() {
-    const world = this.world;
-    const rng = this.rng;
-    const candidates = world.entities.filter((e) => (e.level || 0) >= 15 && e.hp > 0);
-    if (!candidates.length) return;
-    const chosen = candidates[Math.floor(rng() * candidates.length)];
-    const envoy = IMMORTAL_ENVOYS[Math.floor(rng() * IMMORTAL_ENVOYS.length)];
-
-    chosen.exp += (chosen.level || 1) * 40;
-    chosen.fortune = clamp(chosen.fortune + 12, 0, 100);
-    chosen.pollution = clamp(chosen.pollution - 15, 0, 100);
-    chosen.upperRealmLegacy = envoy.name;
-    if (chosen.techniques.length < 3) {
-      const manual = MANUALS.find((m) => m.name === envoy.manual);
-      if (manual && !chosen.techniques.some((t) => t.name === manual.name)) {
-        chosen.techniques.push(manual);
-      }
-    }
-    world.record(
-      `${envoy.name}自天外而下，于${placeOf(world, chosen.x, chosen.y)}寻见【${chosen.name}】，赐下传承。`,
-      'envoy',
-      chosen,
-    );
-  }
-
-  // ── 丹道大会 ────────────────────────────────────────────
-  holdAlchemyContest() {
-    const world = this.world;
-    const rng = this.rng;
-    const omen = ALCHEMY_OMENS[Math.floor(rng() * ALCHEMY_OMENS.length)];
-    const entrants = world.entities.filter((e) => (e.level || 0) >= 8 && e.hp > 0);
-    if (!entrants.length) return;
-
-    let winner = entrants[0];
-    for (let i = 1; i < entrants.length; i += 1) {
-      // 丹修与高境界者占优
-      const scoreOf = (e) => (e.level || 0) + (e.dao && e.dao.path.key === 'alchemy' ? 12 : 0) + rng() * 14;
-      if (scoreOf(entrants[i]) > scoreOf(winner)) winner = entrants[i];
-    }
-    winner.exp += (winner.level || 1) * 25;
-    winner.fortune = clamp(winner.fortune + 6, 0, 100);
-    const sect = winner.faction ? world.factionById(winner.faction) : null;
-    if (sect) sect.reputation = clamp(sect.reputation + 10, 0, 100);
-    world.record(
-      `丹道大会现「${omen}」，【${winner.name}】${sect ? `代表${sect.name}` : ''}夺魁，得号丹道魁首。`,
-      'contest',
-      winner,
-    );
-  }
-
-  // ── 禁术 ────────────────────────────────────────────────
-  stepForbidden() {
-    const world = this.world;
-    const rng = this.rng;
-    const dtYears = 1;
-    const eligible = world.entities.filter((e) => (e.level || 0) >= 15 && e.hp > 0 && !e.forbidden);
-    if (!eligible.length) return;
-    // 原作是每 tick 1%，这里折算成「每年每人约 1%」
-    const chance = 0.01 * dtYears;
-    for (let i = 0; i < eligible.length; i += 1) {
-      if (rng() >= chance) continue;
-      const e = eligible[i];
-      const technique = FORBIDDEN_TECHNIQUES[Math.floor(rng() * FORBIDDEN_TECHNIQUES.length)];
-      e.forbidden = technique.name;
-      e.pollution = clamp(e.pollution + 12, 0, 100);
-      e.exp += (e.level || 1) * 18;
-      addKarma(world, e, 6, `修习${technique.name}`);
-      world.record(
-        narrate(rng, 'forbidden', { name: e.name, technique: technique.name, sign: technique.sign }),
-        'forbidden',
-        e,
-      );
-      // 后果：正道追杀
-      if (rng() < 0.25) {
-        const hunter = world.entities.find((o) => o !== e && (o.level || 0) >= (e.level || 0) + 3 && !o.forbidden);
-        if (hunter) {
-          e.hp -= e.maxHp * 0.3;
-          world.record(`${hunter.name} 闻讯追至，与【${e.name}】交手。`, 'forbidden', [hunter, e]);
-        }
-      }
-      break;
-    }
-  }
-
-  // ── 灵兽认主 ────────────────────────────────────────────
-  stepSpiritBeasts(dtDays) {
-    const world = this.world;
-    const rng = this.rng;
-    const yearFrac = dtDays / 360;
-    const eligible = world.entities.filter((e) => (e.level || 0) >= 10 && !e.beast && e.hp > 0);
-    if (!eligible.length) return;
-    // 每人每年约 4%，30 年冷却
-    for (let i = 0; i < eligible.length; i += 1) {
-      const e = eligible[i];
-      if (world.day - (e.lastBeastDay || -1e9) < 30 * 360) continue;
-      if (rng() >= 0.04 * yearFrac) continue;
-      e.lastBeastDay = world.day;
-      const beast = SPIRIT_BEASTS[Math.floor(rng() * SPIRIT_BEASTS.length)];
-      e.beast = beast.name;
-      e.fortune = clamp(e.fortune + 5, 0, 100);
-      e.exp += 30;
-      world.record(
-        narrate(rng, 'spiritBeast', { name: e.name, place: placeOf(world, e.x, e.y), beast: beast.name }),
-        'beast',
-        e,
-      );
-      break;
-    }
   }
 
   // ── 世界危机 ────────────────────────────────────────────
@@ -452,5 +316,3 @@ export class WorldEvents {
     return entry;
   }
 }
-
-export { SECRET_REALMS, FORMATIONS, IMMORTAL_ENVOYS };

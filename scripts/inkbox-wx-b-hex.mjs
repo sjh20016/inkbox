@@ -168,8 +168,8 @@ function retreatRun(hexId,enemyLevel){
  const runtime=new Life(world,()=>.5);assert.equal(runtime.spawn(10,10,'cultivator',2),2);
  const [actor,enemy]=world.entities;actor.level=8;enemy.level=enemyLevel;actor.exp=0;actor.age=8000;actor.lifespan=50000;actor.pollution=0;actor.mind=80;actor.madUntil=0;actor.restUntil=0;actor.timer=10;
  initializeProfile(actor).hexagram=hexId?{id:hexId}:null;actor.maxHp=maxHpFor(actor,world.day,world);actor.hp=actor.maxHp*.35;
- // Control only enemy discovery to isolate the native fight/retreat decision.
- runtime.findEnemy=()=>enemy;
+ enemy.x=actor.x+2;enemy.y=actor.y;enemy.restUntil=0;
+ actor.relations=new Map([[enemy.id,{type:'enmity',score:-80}]]);
  runtime.stepEntity(actor,.01);
  return actor.state;
 }

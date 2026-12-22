@@ -93,9 +93,9 @@
     },
     {
       "path": "src/inkbox/sim/sects.js",
-      "sha256": "334ee7ee5a4e13e4cb15a456d6f3ef66bfc4383783534c2915610633446ee2b7",
+      "sha256": "b7eaf980c52d9314ba4fa5da68b394c8c55361d8a507678664da41e0592d4723",
       "cardId": "v02-heaven-laws",
-      "review": "Existing income reads one additional factor per owned leyline. V0.3 review: only successful founding now supplies the exact faction ID and capital to the existing milestone. Sector work, income consumers, timing and RNG are unchanged."
+      "review": "Use settlement output directly for reputation and upkeep. No second supply status evaluation or extra draws."
     },
     {
       "path": "src/inkbox/sim/reincarnation.js",
@@ -129,9 +129,9 @@
     },
     {
       "path": "src/inkbox/sim/life.js",
-      "sha256": "9c1c0ee071c7d906691f54b9ec28108e734cfddbcc86dcfa001a224f2ba85e4d",
+      "sha256": "5381d81210fab298e49df39697f5412d6068c26f1f30f4baeb4164e6fde590fb",
       "cardId": "life-step",
-      "review": "UNI review of native attack and nearby enemy selection: two direct relationship reads on real non-sparring hits and an identity check on tagged feud targets. See uni-blood-feud. Existing update instrumentation still applies. V0.2.1 independent review verified low-frequency 26-tile choice, local-grid enemies and known near past-life friends, fixed route checks, and guarded facts. The final location review confirms that the chronicle copies the existing chosen coordinates without a new search or RNG draw. V0.3 retains grid order and compares beast range before hostility. G22 covers both directions, boundary, source death, and expiry."
+      "review": "One bond pass before movement, direct live checks per partner, no wandering enemy or mad-victim query. Affected cultivation-site choices resolve known hostile IDs only. Contact rules change RNG trajectories."
     },
     {
       "path": "src/inkbox/sim/advance.js",
@@ -153,15 +153,15 @@
     },
     {
       "path": "src/inkbox/wanxiang/effects.js",
-      "sha256": "83352268f2b55364d1d577163894fa33e302bbe87a8255284020fee2c0239449",
+      "sha256": "51e56a27d7b12f425343b68704e2dfe4f196fcf7a4423854356aafc1986a7161",
       "cardId": "read-effects",
-      "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change. V0.3 reuses only immutable catalog projections for the two enemy perception axes. WX-C compares all catalog perception entries against the existing full effect reader."
+      "review": "The immutable catalog has no movement-speed modifier. Retreat falls back for active candidate hexagrams or new categories. Explicit diagnostics retain the full observer path. No persistent cache."
     },
     {
       "path": "src/inkbox/main.js",
-      "sha256": "5b58d2f01147c813257deb11c00fa19db7c5aa54be1442dd4f9d0b8ae269ab5f",
+      "sha256": "e62e81f8015996eb584b1cb05833a4510f1d116c50729a3e43f28deebb704249",
       "cardId": "main-update",
-      "review": "UNI review: one click candidate per gesture, bound to its world and discarded on movement/cancel. Object powers use true IDs and skip terrain fallback. Active inspector refresh is limited to the open subject on the existing HUD cadence. Scene setup runs at genesis only. V0.2.1 independent review verified complete snapshots are captured before asynchronous storage and configured slot actions preserve revision checks. Slot deletion delegates to the existing rail UI module. The main.js line budget is unchanged. The v11 import distinguishes a valid mortal-only world from lost realm data; the generated realm controllers are attached normally afterwards. V0.3 review: the same synchronous committed World and runtime are captured before storage. The existing guards, main line limit and command paths remain. Observation uses the HUD cadence and the constant-size realm readout is gated by the open shelf."
+      "review": "No dispatch form. Refresh legacy transit with the HUD and only project active markers per frame. Hidden empty worlds exit before journey projection."
     },
     {
       "path": "src/inkbox/sim/sites.js",
@@ -207,9 +207,9 @@
     },
     {
       "path": "src/inkbox/sim/daoActivities.js",
-      "sha256": "a36e10d8218b9c19ecb238e9bdf9687ce348a47f3312175535f1187c0976039d",
+      "sha256": "88c4a2258540393d192c34c16bac595243c43f15e026b01d213c00c6f87734ac",
       "cardId": "dao-activities-consumer",
-      "review": "WX-E1 independent diff and frozen #65 oracle audit (2026-11-09); root reviewed the full change before pinning. L0 invocation-local reads/diagnostics only; no world/RNG/save rules change."
+      "review": "Stop autonomous sparring, village raids and empty investigations. Limit body deterrence to a nearby hostile unit, rechecking distance before movement. Build candidate arrays only on consuming paths."
     },
     {
       "path": "src/inkbox/wanxiang/storyWorld.js",
@@ -345,9 +345,9 @@
     },
     {
       "path": "src/inkbox/sim/relations.js",
-      "sha256": "4d9b5ba944195c87181d4031e6a1d2739040b656f3a0d36e64a9e5b3d182cecb",
+      "sha256": "06a144847c85888a8ee37321373d19830cf1982db99a44c21baa106b5807090e",
       "cardId": "uni-blood-feud",
-      "review": "UNI independent review found eviction of a narrative record could mask a live feud. Follow-up stores life anchors and the last engagement year on the relation itself and keeps nearby lookup direct."
+      "review": "The contact consumer and visual radius use the same negative rival/enmity predicate, tagged life identities and squared range. Viewing incoming bonds creates no persistent reverse record."
     },
     {
       "path": "src/inkbox/sim/artifacts.js",
@@ -357,9 +357,9 @@
     },
     {
       "path": "src/inkbox/sim/divine.js",
-      "sha256": "ff560c96899d92a2405336fd886b4d7b9b66a1c3d32dd3239a16ee04ea859b0b",
+      "sha256": "5650163b039b364301f0922bfffc809277cc886ef7ed6b8e4d437a828974e19f",
       "cardId": "uni-object-powers",
-      "review": "UNI review: strength clamped on an authoritative accessible vein; derived qi and marker publication are local to the edit."
+      "review": "Retained compatibility command no longer rolls a remote attack or damages the selected character."
     },
     {
       "path": "src/inkbox/sim/journal.js",
@@ -433,7 +433,7 @@
     },
     {
       "id": "v02-wanling-hostility",
-      "consumerAndFactSource": "Existing Life decisions use the same form and live calming facts.",
+      "consumerAndFactSource": "Wanling ecology and influence consumers retain live form and calming facts. Life no longer uses them to select individual opponents.",
       "settlementObjects": "One considered creature and opponent.",
       "timePrecision": "Existing native encounter decision.",
       "worstCaseCost": "Peaceful forms exit before querying calm. Other forms need at most one existing calming query. V0.2.1 rejects out-of-field effects before live source reads. Lookup uses the existing lazy native identity index where admitted, and the original linear fallback otherwise.",
@@ -442,7 +442,7 @@
       "cacheInvalidation": "No new cache.",
       "dataLifetime": "No new persistence.",
       "failureAndExit": "Legacy fallback preserved.",
-      "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair. V0.2.1 100/400-year paired authority, RNG, working counts and restored equivalents plus boundary cases."
+      "testEvidence": "V02_PERFORMANCE and fixed-workload inkbox-v02-wanling-pair. V0.2.1 100/400-year paired authority, RNG, working counts and restored equivalents plus boundary cases. The historical matched comparison predates the new contact rules. Current ecology checked in test:g22 and test:w01."
     },
     {
       "id": "uni-player-opportunity",
@@ -459,16 +459,16 @@
     },
     {
       "id": "uni-blood-feud",
-      "consumerAndFactSource": "Fatal Life.attack records the killer; onDeathRelations recognizes pre-existing parent/child or close bonds, then the normal short-range enemy consumer reads the tagged directional relation.",
+      "consumerAndFactSource": "Life reads existing negative rival and enmity bonds. A recorded killer and a pre-existing family or close tie may create a one-sided, life-qualified blood feud. The eye reads both directions without creating a second record.",
       "settlementObjects": "Real involved people and their existing relations and bounded personal logs.",
-      "timePrecision": "Combat death for formation, real nearby hit for engagement, at most one follow-up per pair and year, confirmed death for closure.",
-      "worstCaseCost": "One O(P) relation scan on combat death plus existing death cleanup; per hit two direct relationship reads, identity checks only for tagged hostile bonds, bounded life-event insertion when the year first changes.",
-      "queryMethod": "Existing relationship map keyed by person ID, augmented by both incarnations and current possession anchors.",
-      "rngContract": "No new draws to observe or record a feud. Native fights use their existing streams.",
-      "cacheInvalidation": "No cache. Formal relationship changes and identity checks govern expiration.",
-      "dataLifetime": "An optional, bounded tail within a v11 relation tuple. Death clears the relation. Narrative projections may be evicted independently.",
-      "failureAndExit": "No known live killer, invalid or changed identity, noncombat death, or a conflicting non-hostile bond cannot authorize a new feud.",
-      "testEvidence": "inkbox-uni-b1-feud tests real attack, death sweep, near-combat selection and v11 persistence."
+      "timePrecision": "One mutual match per person at the start of a mortal step. Recheck live eligibility and range on each action. Strike at 1.6 tiles or less. UI samples at the existing observation cadence.",
+      "worstCaseCost": "O(N + R) per matching pass with N residents and R outgoing relations including inactive ones. Old transit membership has a bounded journey list. Death still examines up to N mourners, and hit logging uses two lookups. The selected eye scans N residents plus a sort of its own K visible candidates, O(N + K log K), keeping eight.",
+      "queryMethod": "Loop-owned ID lookup, lazily allocated fallback for unindexed calls, no proximity grid search. In population order, nearest still free opponent within nine tiles, ties by lower ID. Check both identities on tagged records.",
+      "rngContract": "No random matching or view draws. Removing old encounters changes subsequent combat, movement and world RNG consumption.",
+      "cacheInvalidation": "Pair map belongs to one Life.step. Movement, rest, death, possession and relation changes are checked before acting.",
+      "dataLifetime": "Only original relations and logs persist. The map, range ring and relationship lines are projections.",
+      "failureAndExit": "Unknown identity, no eligible bond or leaving range releases the partner. No remote pursuit. Wounds and seclusion can cause retreat.",
+      "testEvidence": "inkbox-feud-contact, inkbox-uni-b1-feud, inkbox-g2-combat and inkbox-g1-browser."
     },
     {
       "id": "uni-artifact-loss",
@@ -490,7 +490,7 @@
       "timePrecision": "One completed release; detailed follow-up on expanded player panel only.",
       "worstCaseCost": "Player vein edit checks at most 24 normal lines and recalculates local qi with existing qiAt. Site and journal observations resolve exact IDs, using existing bounded outcomes.",
       "queryMethod": "Current marker ID or a short local positional hit followed by exact ID lookup and world checks.",
-      "rngContract": "Existing place draws are retained. Adjustments, invalid targets and reading have no new RNG draws.",
+      "rngContract": "Existing place draws are retained. Adjustments, invalid targets and reading have no new RNG draws. Legacy forbidden grants no longer roll remote retaliation.",
       "cacheInvalidation": "Recompute derived qi and publish marker/object change on the committed boundary. Transit terrain remains valid.",
       "dataLifetime": "The vein stores one optional original-strength value. Journal section is versioned within v11. Older players still load the original receipt list.",
       "failureAndExit": "Invalid or already clamped action commits no receipt, disappeared targets degrade to original coordinates and direct facts.",
@@ -514,13 +514,13 @@
       "consumerAndFactSource": "Life.step/stepEntity consume existing World facts; C2 gates skill maintenance and B2 calls nearestSeekSite only in the existing planNext roll<0.42 branch.",
       "settlementObjects": "Life traverses the same entity list. Skill maintenance is eligible for level>0, existing combat, or explicit skills. Each seek query scans current world.sites once. A2 adds constant-time guards for the current wounded actor and finite full-health meal. A3 reads retreat and escape after the same enemy selection.",
       "timePrecision": "One Life.step call per existing advance; optional dt bucket records that call's dtDays; eligibility is checked at the existing per-entity point.",
-      "worstCaseCost": "Identity build O(N) and separate spatial build O(N), once each per queried native loop; exact mentor O(R), shared O(B), peer queries at most25 cells plus local candidates, dense worst case O(N). Native movement membership update uses O(1) Map/Set work. Invalid/unowned cases retain complete original scans. Build/relations/position/cell/candidate/fallback work all visible. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer. V0.2.1 adds at most 26 existing local terrain samples, a radius-16 grid query for existing threats only in an affected area, and an occasional radius-8 nearby past friend query plus at most 16 route probes per eligible local target.",
+      "worstCaseCost": "Identity build O(N) and separate spatial build O(N), once each per queried native loop; exact mentor O(R), shared O(B), peer queries at most25 cells plus local candidates, dense worst case O(N). Native movement membership update uses O(1) Map/Set work. Invalid/unowned cases retain complete original scans. Build/relations/position/cell/candidate/fallback work all visible. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer. V0.2.1 adds at most 26 existing local terrain samples, ID lookups for explicit grudges only in an affected area (linear fallback per lookup outside an audited loop), and an occasional radius-8 nearby past friend query plus at most 16 route probes per eligible local target. See uni-blood-feud for the separate matching pass.",
       "queryMethod": "Current plane ID/order map and independent live 4-cell spatial Set buckets; original Life.grid unchanged. Only successful spatial query with valid ordered mentor may use unordered candidates; any failure recomputes all peer fields in original array order.",
-      "rngContract": "C2 eligibility draws no RNG. B2 keeps the old roll<0.42 branch. Previously, a nearest formation prevented seek; a nearest empty cave still allowed seek to that empty cave. B2 skips both and may choose a farther viable target or fall through, changing destination and potentially later Life.rng trajectory. Not baseline RNG-equivalent. Law scoring draws no RNG and keeps the existing local candidate draw order. A successful optional past friend plan replaces the idle fallback, which can change later RNG trajectories.",
+      "rngContract": "C2 eligibility draws no RNG. B2 keeps the old roll<0.42 branch. Previously, a nearest formation prevented seek; a nearest empty cave still allowed seek to that empty cave. B2 skips both and may choose a farther viable target or fall through, changing destination and potentially later Life.rng trajectory. Not baseline RNG-equivalent. Law scoring draws no RNG and keeps the existing local candidate draw order. A successful optional past friend plan replaces the idle fallback, which can change later RNG trajectories. Contact-only combat changes later RNG consumption.",
       "cacheInvalidation": "No effect-result cache. Current facts are evaluated at every original call; derived identity/local view follows its reviewed loop lifetime and movement/structural invalidation contract.",
       "dataLifetime": "No new search save fields. C2 may omit default empty skills/combat for unqualified profiles; B2 stores its chosen destination through existing plan state.",
       "failureAndExit": "Candidate is not a route reachability proof; planNext does no pathfinding. Existing stale-target/arrival behavior remains.",
-      "testEvidence": "Final45 controlled cases; complete native effect AND conditions Object.is maps, 100/400y90d dt3+3d dt0.1 all World/RNG/sourceTags/v11 forks. Test-only Proxy traces actual other-actor native movement, cell boundary/max displacement/live state, Life.grid unchanged. Far/dense fixed-work ratchet and actual fallback/unknown red paths. test:v021 checks neutral sampling, fresh rule bias, an inaccessible or replaced past friend, and actual bounded records."
+      "testEvidence": "Final45 controlled cases; complete native effect AND conditions Object.is maps, 100/400y90d dt3+3d dt0.1 all World/RNG/sourceTags/v11 forks. Test-only Proxy traces actual other-actor native movement, cell boundary/max displacement/live state, Life.grid unchanged. Far/dense fixed-work ratchet and actual fallback/unknown red paths. test:v021 checks neutral sampling, fresh rule bias, an inaccessible or replaced past friend, and actual bounded records. Contact and retreat regressions in test:slim, test:g2 and test:wanxiang."
     },
     {
       "id": "advance-world",
@@ -567,12 +567,12 @@
       "settlementObjects": "One requested entity plus transitive peer/shared entity scans in conditions and experiences.",
       "timePrecision": "Caller query; existing callers determine frequency.",
       "worstCaseCost": "O(readEffects calls * N) aggregate work where peer/shared scans occur; each such scan may visit up to N entities. The inherited card does not have a one-entity bound. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer.",
-      "queryMethod": "Existing per-call readEffects uses the reviewed live identity and local view. A3 HP and retreat/escape read the requested ordered catalog terms and their conditions. Each uses local experience traits and states. When an effect or condition observer or effect timing is active, these consumers use the full effects path. Only immutable catalog definitions are shared across calls.",
+      "queryMethod": "Existing per-call readEffects uses the reviewed live identity and local view. A3 HP and retreat/escape read the requested ordered catalog terms and their conditions. Each uses local experience traits and states. When an effect or condition observer or effect timing is active, these consumers use the full effects path. Only immutable catalog definitions are shared across calls. Immutable catalog axis scan at module initialization. No current travel axis, and retreat without a relevant hexagram reads only experience. Future modifying content and effect observers select full applicable reads.",
       "rngContract": "Pure read; no RNG draw or stream mutation.",
       "cacheInvalidation": "No effect-result cache. Current facts are evaluated at every original call; derived identity/local view follows its reviewed loop lifetime and movement/structural invalidation contract.",
       "dataLifetime": "Derived result is transient; no save changes.",
       "failureAndExit": "Missing/dead/unavailable target follows existing effect semantics and returns safely.",
-      "testEvidence": "WX-E1 synthetic N fixtures enforce scan budgets. A2 rest and meal fixtures cover state and numeric boundaries. A3 compares the two consumer results with the full effects reader across the catalog and expiry/position/target cases, including standalone condition diagnostics. Official per-ticket World/G8/event replay and source counts are recorded separately."
+      "testEvidence": "WX-E1 synthetic N fixtures enforce scan budgets. A2 rest and meal fixtures cover state and numeric boundaries. A3 compares the two consumer results with the full effects reader across the catalog and expiry/position/target cases, including standalone condition diagnostics. Official per-ticket World/G8/event replay and source counts are recorded separately. inkbox-a3-retreat compares projection and reference across the catalog, including movement diagnostics."
     },
     {
       "id": "main-update",
@@ -580,12 +580,12 @@
       "settlementObjects": "All canonical visible-source entities are projected before culling; existing world terrain/factions and other readers retain documented legacy facade.",
       "timePrecision": "Only synchronous completed-state render boundaries; frame reused at same day/revision, refreshed after bridge commands. Variable dt and simulation phase order unchanged.",
       "worstCaseCost": "O(P) DTO objects/primitive fields on advancing Canvas frames before visibility cull; O(1) unchanged-frame cache hit; Three retains throttled derivation and O(P) refresh. Existing simulation/transitive costs remain; no FPS or Worker promise. Manual S whole-world export may cost O(P^2 + A*P) per explicit request; not a per-frame simulation query.",
-      "queryMethod": "Shared RenderFrame copy factory, bounded HUD/settlement Query and synchronous operation-forwarding bridge. Remaining readers explicitly listed.",
+      "queryMethod": "Shared RenderFrame copy factory, bounded HUD/settlement Query and synchronous operation-forwarding bridge. Remaining readers explicitly listed. Journey shelf refresh is HUD-paced. Only projecting markers run per frame.",
       "rngContract": "Projection/bridge adds no draws; actual original operation retains player/life RNG semantics.",
       "cacheInvalidation": "Weak world identity generations; day/revision or explicit bridge invalidation refresh. Late old-world commands rejected. World swap gives new identity.",
       "dataLifetime": "Transient WeakMap frame per World; no Entity/World/Map refs emitted by Frame/Query and no save fields.",
       "failureAndExit": "Existing G7 validation/cancel/undo/receipts remain authoritative; bridge rejects stale generations and invalidates in finally.",
-      "testEvidence": "Complete same-command/undo/read sequence100/40090d dt3+3d dt0.1 World/all RNG+v11 fork equality; real Canvas draw command parity incl injury bar; original G7 and bounded read guard tests. E-INT.2 source composition was statically reviewed. A1 reviewed the inherited V0.3.1 button binding to a single-slot overwrite confirmation and terminal feedback. The original day-21/day-22 browser cases and G7 confirmation/cancellation exercise this path."
+      "testEvidence": "Complete same-command/undo/read sequence100/40090d dt3+3d dt0.1 World/all RNG+v11 fork equality; real Canvas draw command parity incl injury bar; original G7 and bounded read guard tests. E-INT.2 source composition was statically reviewed. A1 reviewed the inherited V0.3.1 button binding to a single-slot overwrite confirmation and terminal feedback. The original day-21/day-22 browser cases and G7 confirmation/cancellation exercise this path. Native headless T0 and WT-I1 check legacy journeys and hidden dispatch controls."
     },
     {
       "id": "site-search",
@@ -685,12 +685,12 @@
       "settlementObjects": "Current entity and directly scanned world.entities where applicable.",
       "timePrecision": "Per readEffects invocation; called at existing simulation consumer frequency.",
       "worstCaseCost": "Transitive cost is O(readEffects calls * N) for peer/shared scans; per-scan range is up to N. No one-entity bound. Current dynamic effect cost follows reviewed conditions/experience/entity-read-view cards. Existing entity, village, sect, relation, site and wanling work remains; these incremental index bounds do not bound total Life.step or the whole consumer.",
-      "queryMethod": "Existing per-call readEffects with the reviewed loop-owned live identity/local view where eligible; original exact scans elsewhere. No effect-result snapshot.",
+      "queryMethod": "Existing per-call readEffects with the reviewed loop-owned live identity/local view where eligible; original exact scans elsewhere. No effect-result snapshot. Candidates are materialized only for their own professions. Body jobs recheck the two-tile limit before updating a moving destination.",
       "rngContract": "Read-only derivation adds no RNG draws.",
       "cacheInvalidation": "No effect-result cache. Current facts are evaluated at every original call; derived identity/local view follows its reviewed loop lifetime and movement/structural invalidation contract.",
       "dataLifetime": "Transient derived values; no save fields.",
-      "failureAndExit": "Existing missing/dead/expired fact behavior remains owned by consumer.",
-      "testEvidence": "WX-E1 controlled fixtures and complete world/RNG equivalence; anchor hash pending independent review."
+      "failureAndExit": "Existing missing/dead/expired fact behavior remains owned by consumer. Retired jobs release movement without performing actions or charging resources.",
+      "testEvidence": "WX-E1 controlled fixtures and complete world/RNG equivalence; anchor hash pending independent review. inkbox-w01-paths covers retired jobs, including a restored or escaping distant wolf."
     },
     {
       "id": "entity-read-view",
@@ -802,12 +802,12 @@
       "settlementObjects": "Existing strained, confirmed member villages and their active sect. The assessment only proceeds while a waning law is effective.",
       "timePrecision": "Existing monthly aid event; annual per-village event deduplication.",
       "worstCaseCost": "At most 32 laws per admission check. If a waning law applies, each owned-vein lookup can scan the vein list. Only reduced income can trigger a pass through village membership, O(V * K) for V current villages and K faction village IDs. No new unbounded allocation.",
-      "queryMethod": "Existing vein IDs and live settlement membership, bounded history, no new cache.",
+      "queryMethod": "Existing vein IDs and live settlement membership, bounded history, no new cache. The supply pass reads each owned village once, computes post-tribute reserves and uses one practitioner count, preserving actual transfer order.",
       "rngContract": "No draws added. Intentional spending change can affect later world evolution.",
       "cacheInvalidation": "Live facts each due aid action.",
       "dataLifetime": "Uses existing inventory, aid clock and capped settlement history. No new save block.",
       "failureAndExit": "Urgent repairs retain the old path. Missing affiliation, destroyed sects, low stability, and active wars keep the old guards.",
-      "testEvidence": "test:v021 verifies actual deferral and preservation of urgent repairs. Natural-world trial reports its observed frequency."
+      "testEvidence": "test:v021 verifies actual deferral and preservation of urgent repairs. Natural-world trial reports its observed frequency. inkbox-sect-settlement covers supply, recruitment and upkeep."
     },
     {
       "id": "v021-restored-encounter",

@@ -221,7 +221,7 @@ export const TOOLS = Object.freeze([
     apply: (c) => P.flood(c.world, c.x, c.y, c.radius, c.history),
   }),
   T('plague', '瘟疫', '☠', 'disaster', '无声无息地取走大半生灵', {
-    mode: 'click',
+    mode: 'click', playerHidden: true,
     apply: (c) => P.plague(c.world, c.x, c.y, c.radius),
   }),
   // 与上面四个「一下按到底」的即时天灾不同：这一手是**持续过程**——
@@ -294,15 +294,15 @@ export const TOOLS = Object.freeze([
     apply: (c) => D.sendTribulation(c.world, c.x, c.y, c.radius, c.rng),
   }),
   T('manual', '传功法', '📜', 'dao', '天授典籍，让此地修士各得一门功法', {
-    mode: 'click',
+    mode: 'click', playerHidden: true,
     apply: (c) => D.grantManual(c.world, c.x, c.y, c.radius, c.rng),
   }),
-  T('forbidden', '降禁术', '🩸', 'dao', '把禁术塞给此地最强的修士，从此为正道所不容', {
-    mode: 'click',
+  T('forbidden', '降禁术', '🩸', 'dao', '令此地符合条件的最高境修士习得禁术，增长修为并积下污染与业力', {
+    mode: 'click', playerHidden: true,
     apply: (c) => D.grantForbidden(c.world, c.x, c.y, c.radius, c.rng),
   }),
   T('ascend', '点化飞升', '☁', 'dao', '把此地境界最高的人送往上界，留洞府于人间', {
-    mode: 'click',
+    mode: 'click', playerHidden: true,
     apply: (c) => D.ascendChosen(c.world, c.x, c.y, c.radius, c.rng),
   }),
   T('found', '立宗', '⛩', 'dao', '命附近筑基以上的散修就地开山立派', {

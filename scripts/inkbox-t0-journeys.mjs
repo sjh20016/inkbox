@@ -22,6 +22,31 @@ function land(w,x,y) {const i=y*w.w+x;w.type[i]=TERRAIN.GRASS;w.water[i]=0;}
 function sea(w,x,y) {const i=y*w.w+x;w.type[i]=TERRAIN.SEA;w.water[i]=0.15;}
 function tick(w,day) {w.day=day;return stepTransit(w);}
 function cloneWorld(w) {const copy=fixture();copy.day=w.day;copy.entities=w.entities.map(e=>({...e}));copy.villages=w.villages.map(v=>({...v}));return copy;}
+// The compatibility reader must not take a fractional step back to the
+// centre of its current cell, reset progress, or deliver a day late.
+{
+  const w=fixture(), {journey:j}=requestCargoJourney(w,{fromVillageId:1,toVillageId:2,food:24});
+  const reload=source=>{
+    const copy=cloneWorld(source);
+    copy.transit=restoreTransitSnapshot(JSON.parse(JSON.stringify(snapshotTransit(source))),copy);
+    return copy;
+  };
+  tick(w,4.3);
+  assert.equal(j.legMode,'water');
+  let resumed=reload(w);
+  for(const day of [4.4,8.2,8.25,20.9,21,22]) {
+    tick(w,day);tick(resumed,day);
+    const current=resumed.transit.journeys[0];
+    for(const axis of ['x','y'])assert(Math.abs(current.position[axis]-j.position[axis])<1e-8,'no fractional backtrack at '+day);
+    assert(Math.abs(current.progress-j.progress)<1e-8);
+    assert.equal(current.distance,j.distance);
+    assert.equal(current.status,j.status);
+    assert.deepEqual(resumed.transit.ledger,w.transit.ledger);
+    if(day===8.2)resumed=reload(resumed);
+  }
+  assert.equal(resumed.transit.ledger.delivered,24);
+  assert.equal(resumed.villages[1].food,28);
+}
 function nearIslands() {
   const w=fixture();w.villages[1].x=15;
   for(let y=4;y<=13;y++)for(let x=13;x<=17;x++)land(w,x,y);
@@ -144,10 +169,25 @@ function nearIslands() {
   assert.equal(j.status,'lost');assert.equal(w.entities[0].hp,0);
 }
 {
-  const w=fixture();tick(w,30);
-  assert.equal(w.transit.journeys.length,1);
-  assert.equal(w.transit.journeys[0].cargo.food,12);
-  tick(w,30.1);assert.equal(w.transit.journeys.length,1);
+  const w=fixture();
+  const before=w.villages.map(v=>v.food);
+  const plans=transitGeographyStats(w).plans;
+  for(const day of [30,30.1,60,360]) {
+    assert.deepEqual(tick(w,day),{changed:false,arrived:0,blocked:0});
+    assert.equal(w.transit,undefined,'ordinary steps never create new cargo journeys');
+  }
+  assert.deepEqual(w.villages.map(v=>v.food),before);
+  assert.equal(transitGeographyStats(w).plans,plans,'retired monthly pairing never searches routes');
+
+  const {journey}=requestCargoJourney(w,{fromVillageId:1,toVillageId:2,food:12});
+  assert(journey,'the compatibility fixture can still construct a loaded voyage');
+  tick(w,720);
+  assert.equal(journey.status,'arrived');
+  const settled=snapshotTransit(w);
+  const settledFood=w.villages.map(v=>v.food);
+  assert.deepEqual(tick(w,1080),{changed:false,arrived:0,blocked:0});
+  assert.deepEqual(snapshotTransit(w),settled,'terminal history and its dispatch timestamp stay intact');
+  assert.deepEqual(w.villages.map(v=>v.food),settledFood);
 }
 {
   const w=fixture();for(let y=0;y<w.h;y++)land(w,15,y);

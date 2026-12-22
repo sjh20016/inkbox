@@ -4,10 +4,9 @@ import { ACTIVE, activeJourneyForEntity } from '../world/transitState.js';
 import { yieldDaoActivityToTransit } from './daoActivities.js';
 
 export const TRANSIT_LIMITS = Object.freeze({active:12,terminal:24,foodReserve:50,boatFood:24,
-  dispatchDays:30,dispatchBoats:2,dispatchPlans:4,waterTilesPerDay:1,airTilesPerDay:5});
+  waterTilesPerDay:1,airTilesPerDay:5});
 const routes = new WeakMap();
 const failedPlans = new WeakMap();
-const emptyDispatchMonth = new WeakMap();
 const live = j => ACTIVE.includes(j.status);
 const byId = (world,id) => world?.transit?.journeys?.find(j => j.id === id);
 const village = (world,id) => world.villageById?.(id) || world.villages?.find(v => v.id === id);
@@ -46,11 +45,25 @@ function cacheRoute(world,j,route) {
   const points=coordinates(route);
   if(!points.length) return {ok:false,reason:'empty_route'};
   const first={...j.position,mode:j.legMode};
-  if(Math.hypot(points[0].x-first.x,points[0].y-first.y)>0.01) points.unshift(first);
+  const offset=Math.hypot(points[0].x-first.x,points[0].y-first.y);
+  // Restoring a voyage rebuilds topology from the current cell. Its center
+  // may lie behind the boat. Skip that point only if the position is already
+  // on the first segment, never cut a corner through a changed channel.
+  if (j.progress>0 && points.length>1 && points[1].mode===j.legMode) {
+    const [origin,next]=points;
+    const leg=Math.hypot(next.x-origin.x,next.y-origin.y);
+    const ahead=Math.hypot(next.x-first.x,next.y-first.y);
+    if (Math.abs(offset+ahead-leg)<1e-9) points[0]=first;
+    else if (offset>1e-9) points.unshift(first);
+  } else if (offset>1e-9) points.unshift(first);
   const distance=pathLength(points);
   const stats=transitGeographyStats(world);
   routeMap(world).set(j.id,{points,cursor:0,distance,builds:stats.builds});
-  j.distance=distance;j.progress=0;
+  // Retain the saved progress for an unchanged remainder. A real detour
+  // still gets a fresh distance and progress measured from its new start.
+  if (j.progress===0 || Math.abs(j.distance-j.progress-distance)>1e-8) {
+    j.distance=distance;j.progress=0;
+  }
   j.etaDay=world.day+distance/(j.mode==='air'?TRANSIT_LIMITS.airTilesPerDay:TRANSIT_LIMITS.waterTilesPerDay);
   return {ok:true};
 }
@@ -126,7 +139,8 @@ function estimatedArrival(world,j,actor) {
   }
   return Math.max(world.day,j.disorientedUntil||0)+days;
 }
-function requestCargoCore(world,{fromVillageId,toVillageId,actorId,food,mode='water'}={},budget=null) {
+// These constructors are used by controlled compatibility fixtures to produce legacy saves.
+export function requestCargoJourney(world,{fromVillageId,toVillageId,actorId,food,mode='water'}={}) {
   if(mode!=='water') return {ok:false,reason:'unsupported_mode'};
   const from=village(world,fromVillageId),to=village(world,toVillageId);
   if(!validVillage(from)||!validVillage(to)||from.id===to.id) return {ok:false,reason:'invalid_village'};
@@ -138,20 +152,15 @@ function requestCargoCore(world,{fromVillageId,toVillageId,actorId,food,mode='wa
     ||from.food-amount<TRANSIT_LIMITS.foodReserve) return {ok:false,reason:'insufficient_food'};
   let access=null,actor=null;
   for(const candidate of actors) {
-    if(budget && budget.remaining<=0)return {ok:false,reason:'route_budget'};
-    if(budget)budget.remaining--;
     const route=planTransitRoute(world,{x:candidate.x,y:candidate.y},center(from),{mode:'land'});
     if(route.ok) {access=route;actor=candidate;break;}
   }
   if(!actor)return {ok:false,reason:'no_source_access'};
-  if(budget && budget.remaining<=0)return {ok:false,reason:'route_budget'};
-  if(budget)budget.remaining--;
   const sailing=planTransitRoute(world,center(from),center(to),{mode,actor});
   if(!sailing.ok) return {ok:false,reason:sailing.reason};
   const route={...sailing,legs:[...access.legs,...sailing.legs],distance:access.distance+sailing.distance};
   return begin(world,{kind:'cargo',mode,actor,from,to,food:amount,route});
 }
-export function requestCargoJourney(world,options={}) {return requestCargoCore(world,options);}
 export function requestPersonJourney(world,{actorId,toVillageId,mode='air'}={}) {
   if(mode!=='air') return {ok:false,reason:'unsupported_mode'};
   const actor=entity(world,actorId),to=village(world,toVillageId);
@@ -194,8 +203,10 @@ function advanceAlong(world,j,actor,elapsed) {
   return cache.cursor>=points.length-1;
 }
 export function stepTransit(world) {
-  let s=world.transit;let changed=false,arrived=0,blocked=0;
-  for(const j of (s?.journeys||[]).slice()) {
+  const journeys=world.transit?.journeys;
+  if (!journeys?.length) return {changed:false,arrived:0,blocked:0};
+  let changed=false,arrived=0,blocked=0;
+  for(const j of journeys) {
     if(!live(j))continue;
     const actor=entity(world,j.actorId);
     if(!actor||!isLivingHuman(actor)) {finish(world,j,'lost','actor_dead');changed=true;continue;}
@@ -240,27 +251,6 @@ export function stepTransit(world) {
       else finish(world,j,'arrived',null);
       arrived++;
     } else j.etaDay=estimatedArrival(world,j,actor);
-  }
-  const month=Math.floor(world.day/TRANSIT_LIMITS.dispatchDays);
-  const dispatchDue=s ? world.day>=s.dispatchDay+TRANSIT_LIMITS.dispatchDays
-    : month>=1 && emptyDispatchMonth.get(world)!==month;
-  if(dispatchDue) {
-    if(s) {s.dispatchDay=month*TRANSIT_LIMITS.dispatchDays;changed=true;}
-    else emptyDispatchMonth.set(world,month);
-    const villages=world.villages.filter(validVillage).slice().sort((a,b)=>a.id-b.id);
-    let pairs=0,boats=0;const budget={remaining:TRANSIT_LIMITS.dispatchPlans};
-    for(const from of villages) {
-      if(boats>=TRANSIT_LIMITS.dispatchBoats||pairs>=TRANSIT_LIMITS.dispatchPlans||budget.remaining<=0)break;
-      if(from.food<=TRANSIT_LIMITS.foodReserve+8)continue;
-      for(const to of villages) {
-        if(boats>=TRANSIT_LIMITS.dispatchBoats||pairs>=TRANSIT_LIMITS.dispatchPlans||budget.remaining<=0)break;
-        if(to.id===from.id||to.food>=30||s?.journeys.some(j=>live(j)&&j.toVillageId===to.id&&j.kind==='cargo'))continue;
-        pairs++;
-        if(requestCargoCore(world,{fromVillageId:from.id,toVillageId:to.id},budget).ok) {
-          s=world.transit;boats++;changed=true;break;
-        }
-      }
-    }
   }
   return {changed,arrived,blocked};
 }

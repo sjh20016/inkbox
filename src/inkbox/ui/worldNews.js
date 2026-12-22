@@ -1,6 +1,7 @@
 import { getCommittedFrame, assertLegacyReadAllowed } from '../presentation/readView/committedStore.js';
 // 天机近讯：低频、只读的正式世界事实摘要。没有模拟时钟、写入或随机数。
 import { watchRows, latestWatchChange } from '../sim/watch.js';
+import { opportunityParticipantLabel, readOpportunityObservation } from './realmInspector.js';
 const esc = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 const when = day => `第 ${Math.floor(Math.max(0, day) / 360) + 1} 年 ${Math.floor((Math.max(0, day) % 360) / 30) + 1} 月`;
 const kindNames = { breakthrough: '破境', war: '战事', tribulation: '天劫', death: '陨落', ascend: '飞升', 'thunder-ascend':'天雷飞升', sect: '宗门', crisis: '山河异动', reincarn: '轮回', artifact: '法宝', 'artifact-found': '遗物现世', 'site-success': '机缘有主', cultivation: '择地修行', awaken: '灵根觉醒' };
@@ -12,6 +13,32 @@ const directPosition = row => Number.isFinite(row.x) && Number.isFinite(row.y)
   ? { type: 'position', x: row.x, y: row.y, plane: row.plane || 'mortal' } : null;
 function safeGet(doc) { try { return doc.defaultView?.localStorage?.getItem(STORAGE_KEY) !== 'false'; } catch { return true; } }
 function safeSet(doc, value) { try { doc.defaultView?.localStorage?.setItem(STORAGE_KEY, String(value)); } catch {} }
+
+function opportunityReceiptNews(world, receipt, site) {
+  const place = receipt.kind === 'cave' ? '洞府' : '秘境';
+  const ref = site ? {type:'site',id:site.id,x:site.x,y:site.y}
+    : {type:'position',x:receipt.x,y:receipt.y,plane:'mortal'};
+  if (!site) return {
+    day: receipt.day, ref,
+    text: `已记下在（${receipt.x}, ${receipt.y}）投放${place}，原地点已失考。`,
+  };
+  const title = `${place}「${site.name || receipt.name || '无名'}」`;
+  const view = readOpportunityObservation(world, site);
+  if (!view) return { day: receipt.day, ref, text: `${title}仍在原处，探索详录未留存。` };
+
+  const recent = view.results.slice(-2);
+  const last = view.history.at(-1);
+  if (last && last !== recent.at(-1)) recent.push(last);
+  const details = recent.map(({ day, actor, text }) => `第 ${Math.floor(day)} 日 · ${actor?.name || '身份失考'}：${text}。`);
+  for (const { status, actor } of view.participants) details.push(`${actor?.name || '人物失考'}${opportunityParticipantLabel(status)}。`);
+  const day = Math.max(receipt.day, last?.day ?? receipt.day, Number.isFinite(view.sceneDay) ? view.sceneDay : receipt.day);
+  const actor = recent.length === 1 ? recent[0].actor : null;
+  const watchRef = actor?.kind === 'person' && Number.isSafeInteger(actor.incarnation) && Object.hasOwn(actor, 'identitySince')
+    ? actor : null;
+  return { day, ref, watchRef, text: `${title} · ${view.summary}。${details.join('')}`,
+    noticeKey: JSON.stringify(['opportunity', receipt.id, view.sceneId, view.participants, recent]) };
+}
+
 export function readWorldNews(world, hidden = new Set(), limit = DISPLAY_LIMIT) {
   if (world) { try { assertLegacyReadAllowed(world); } catch { return []; } }
   const all = [];
@@ -41,20 +68,20 @@ export function readWorldNews(world, hidden = new Set(), limit = DISPLAY_LIMIT) 
   // Hand-written receipts have durable IDs and explicit target identities.
   const journal = world?.journal;
   const receipts = [...(journal?.receipts || []), ...(journal?.objectReceipts?.receipts || [])].slice(-12).reverse();
+  const receiptSites = new Set();
   for (const receipt of receipts) {
     if (!Number.isSafeInteger(receipt.id) || !Number.isFinite(receipt.day)) continue;
     let text = (receipt.direct || []).join(' ') || '手札留存了这次干预。';
     let day = receipt.day, watchRef = null;
     let ref = {type:'position',x:receipt.x,y:receipt.y,plane:'mortal'};
     if (receipt.kind === 'cave' || receipt.kind === 'secret') {
+      const siteKey = `${receipt.kind}:${receipt.objectId}`;
+      if (receiptSites.has(siteKey)) continue;
+      receiptSites.add(siteKey);
       const site = world.siteById?.(receipt.objectId);
-      if (site) {
-        text = `机缘「${site.name || (receipt.kind === 'cave' ? '洞府' : '秘境')}」已被探访 ${site.visits || 0} 次。`;
-        const last = site.explorationHistory?.at(-1);
-        if (last?.text && Number.isFinite(last.day)) { day = last.day; text = last.text; watchRef = last.actor; }
-        ref={type:'site',id:site.id,x:site.x,y:site.y};
-      }
-      else text = `已记下在（${receipt.x}, ${receipt.y}）投放${receipt.kind === 'cave' ? '洞府' : '秘境'}；现已失考。`;
+      const state = opportunityReceiptNews(world, receipt, site?.kind === receipt.kind ? site : null);
+      rows.push({id:`receipt:${receipt.id}:${state.day}`,kind:'receipt',severity:'天道落笔',receiptId:receipt.id,...state});
+      continue;
     } else if (receipt.kind === 'crisis') {
       const event=[...(world.worldEventState?.activeCrises||[]),...(world.worldEventState?.history||[])].find(e=>e.id===receipt.eventId&&e.villageId===receipt.villageId);
       text=event ? `所降灾祸${event.status==='active'?'仍在持续':`已于${event.endedDay ?? world.day}日结算`}：${event.outcome || event.status}。` : '所降灾祸详录已失考，保留原始落笔位置。';

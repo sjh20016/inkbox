@@ -129,10 +129,11 @@ check('源关闭/展示关闭/故障发射与正常攻击：正式World、主RNG
   assert.ok(results[0].stats.emitted>0); assert.equal(results[1].stats.emitted,0); assert.ok(results[1].stats.disabled>0);
   assert.equal(results[2].stats.emitted,0); assert.ok(results[2].stats.sourceOff>0); assert.ok(results[3].stats.invalid>0);
 });
-check('advanceWorld正式入魔AI确实产生combat源；source on/off完整模拟与RNG严格等价',() => {
+check('advanceWorld正式仇怨接战确实产生combat源；source on/off完整模拟与RNG严格等价',() => {
   function run(enabled) {
     const f=pair(809); configureCombatPresentation(f.world,{sourceEnabled:enabled});
-    f.a.madUntil=f.b.madUntil=120; f.a.level=f.b.level=30; f.a.exp=f.b.exp=0;
+    f.a.relations=new Map([[f.b.id,{type:'enmity',score:-60}]]);
+    f.a.level=f.b.level=30; f.a.exp=f.b.exp=0;
     for (let n=0;n<30;n++) advanceWorld(f.world,0.5,{life:f.life,upperLife:f.upperLife,rng:f.ecoRng,state:f.state});
     return {raw:serializeWorld(f.world),draws:f.draws(),next:f.rng(),ecoDraws:f.ecoDraws(),ecoNext:f.ecoRng(),stats:combatPresentationStats(f.world),events:peekRuntimeEvents(f.world)};
   }

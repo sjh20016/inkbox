@@ -100,11 +100,12 @@ export function createHeavenControls(sandbox, { app, stage, shelf, journal, doc 
   const eye = createEyeLayer(sandbox, stage, doc);
   const previewReader = createHeavenLawPreviewReader();
   let lastPreview = -Infinity, previewRing = null, previewWorld = null;
-  function locate(place) {
+  function locate(place, closeEncounter = false) {
     const world = sandbox.world, x = place?.x, y = place?.y;
     if (!world || !canAccess(world, x, y)) return false;
-    if (sandbox.render3d?.active) sandbox.render3d.focusMortal?.(x, y, { duration: .6 });
-    else sandbox.camera?.focusOn(x, y, { duration: .6, zoom: Math.max(sandbox.camera.zoom, 5) });
+    const minPixelsPerTile = closeEncounter ? Math.min(14, Math.min(stage.clientWidth,stage.clientHeight) / 45) : 0;
+    if (sandbox.render3d?.active) sandbox.render3d.focusMortal?.(x, y, { duration: .6, minPixelsPerTile });
+    else sandbox.camera?.focusOn(x, y, { duration: .6, zoom: Math.max(sandbox.camera.zoom, 5, minPixelsPerTile) });
     sandbox.environmentObservation?.select({ plane: 'mortal', x, y });
     return true;
   }
@@ -238,7 +239,7 @@ export function createHeavenControls(sandbox, { app, stage, shelf, journal, doc 
     if (previous?.dataset.eyeAnchor === key) return;
     previous?.remove();
     const button = doc.createElement('button'); button.type = 'button'; button.className = 'g1-character__tool v02-eye-anchor';
-    button.dataset.eyeAnchor = key; button.textContent = '因缘'; button.title = '在图中观因缘';
+    button.dataset.eyeAnchor = key; button.textContent = '观因缘'; button.title = '在图中观因缘';
     const world = sandbox.world;
     button.addEventListener('click', () => {
       if (sandbox.world !== world || !button.isConnected) return;
@@ -247,9 +248,12 @@ export function createHeavenControls(sandbox, { app, stage, shelf, journal, doc 
       syncWorld();
       anchor = { key: identity.key, incarnation: identity.incarnation ?? 1, identitySince: identity.identitySince };
       plottedPerson = identity.id; kinSignature = '';
-      locate(entity); sandbox.g1.close(); sandbox.observationNavigation?.revealMap(); setMode('bonds');
+      locate(entity, readEyeStrands(world, entity.id).links.some(link => link.close));
+      sandbox.g1.close(); sandbox.observationNavigation?.revealMap(); setMode('bonds');
     });
-    (panel.querySelector('[data-character-secondary]') || panel).append(button);
+    const more = panel.querySelector('.g1-character__more');
+    if (more) more.before(button);
+    else (panel.querySelector('.g1-character__tools') || panel).append(button);
   }
   function report(result) {
     if (!result?.ok) {

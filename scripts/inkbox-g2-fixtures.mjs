@@ -35,6 +35,7 @@ export function combatFixtureExpression({ count = 2, roots = findCombatRoots(), 
   return `return (async()=>{
     const k=window.inkbox,w=k.world;if(!w||!k.life)throw Error('Inkbox World/Life missing');
     const {maxHpFor}=await import('./src/inkbox/sim/cultivation.js');
+    const {addRelation,RELATION_TYPES}=await import('./src/inkbox/sim/relations.js');
     const rootByStyle=${JSON.stringify(rootValues)},beforeIds=new Set(w.entities.map(e=>e.id));
     const beforeCount=w.entities.length,existing=w.entities.filter(e=>e.hp>0).map(e=>[e.x,e.y]);
     const candidates=[];
@@ -78,7 +79,8 @@ export function combatFixtureExpression({ count = 2, roots = findCombatRoots(), 
         if(!e)throw Error('Life.spawn did not add a new entity');
         const x=site.x+(side===0?.15:.95),y=site.y+.5;
         e.x=x;e.y=y;e.tx=x;e.ty=y;e.level=30;e.exp=0;e.root=side===0?rootByStyle[style]:rootByStyle.blade;
-        e.maxHp=maxHpFor(e);e.hp=e.maxHp;e.restUntil=w.day;e.madUntil=side===0?w.day+120:0;
+        e.maxHp=maxHpFor(e);e.hp=e.maxHp;e.restUntil=w.day;e.madUntil=0;
+        if(side===1)addRelation(w.entities.find(actor=>actor.id===created.at(-1).id),e,RELATION_TYPES.RIVAL,-30);
         e.state='wander';e.faction=0;
         created.push({id:e.id,sp:e.sp,x:e.x,y:e.y,level:e.level,hp:e.hp,maxHp:e.maxHp,style:side===0?style:'blade',side});
       }
@@ -92,7 +94,7 @@ export function combatFixtureExpression({ count = 2, roots = findCombatRoots(), 
   })()`;
 }
 
-/** Formal unprovoked cultivator-vs-beast fixture; normal hostility/level gates choose the target. */
+/** The ordinary beast and cultivator have no feud. Neither should acquire a target. */
 export function beastCombatFixtureExpression({ roots = findCombatRoots(), minNpcDistance = 3 } = {}) {
   const root = roots.blade.root;
   return `return (async()=>{

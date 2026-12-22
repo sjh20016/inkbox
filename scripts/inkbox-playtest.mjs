@@ -35,7 +35,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 之前这里硬编码「六组 25 个」，加了仙道九式之后立刻变成假失败——
 // 断言该守的是「界面渲染出来的工具集与工具表一致」，不是某个具体数字。
 const EXPECT_GROUPS = TOOL_GROUPS.length;
-const EXPECT_TOOLS = TOOLS.length;
+const PLAYER_TOOLS = TOOLS.filter(tool => !tool.playerHidden);
+const EXPECT_TOOLS = PLAYER_TOOLS.length;
 
 const EDGE_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -1322,7 +1323,7 @@ async function main() {
       `累计 ${everyTool.length} / 去重 ${new Set(everyTool).size}`);
     // 光看数量不够：数量和去重都过、但把「传功法」漏渲染成「降禁术」也照样过。
     // 逐 id 对一遍集合，缺哪个、多哪个都能报出来。
-    const expectIds = new Set(TOOLS.map((t) => t.id));
+    const expectIds = new Set(PLAYER_TOOLS.map((t) => t.id));
     const gotIds = new Set(everyTool);
     const missing = [...expectIds].filter((id) => !gotIds.has(id));
     const extra = [...gotIds].filter((id) => !expectIds.has(id));

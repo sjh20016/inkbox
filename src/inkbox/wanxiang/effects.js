@@ -1,7 +1,7 @@
 import {conditionsObserverActive,deriveConditions} from './conditions.js';
 import { effectiveAttribute } from './profile.js';
 import {experienceEffects,experienceHp,experienceRetreat} from './experiences.js';
-import { getCatalogEntry } from './catalog.js';
+import CATALOG, { getCatalogEntry } from './catalog.js';
 import {workMetricsEnabled,countWorkMetric,recordWorkActor,startWorkMetric,endWorkMetric} from '../sim/workMetrics.js';
 export const EFFECT_DEFAULTS=Object.freeze({cultivation:1,hp:1,combat:1,learning:1,pollution:1,healing:1,perception:1,travel:1,physical_power:1,spell_cost:1,breakthrough:0,action:0,retreat:0,escape:0,detectRadius:0,healingReceived:1,aidIntent:1});
 const compiled=new Map();
@@ -104,6 +104,25 @@ export function readHpEffect(entity,context={}) {
   return clampEffect('hp',hp);
 }
 
+// Frozen catalog only. travelDuration and travel_cost are not movement speed.
+// If a later content pack adds a travel modifier, fall back to the full reader.
+// experienceEffects currently has no travel axis (covered by projection tests).
+const catalogEntries = Object.values(CATALOG).flat();
+const hasAxis = (row, axis) => Number.isFinite(row.effects?.[axis])
+  || row.conditionalEffects?.some(c => Number.isFinite(c.effects?.[axis]));
+const modifiesTravel = catalogEntries.some(row => hasAxis(row,'travel'));
+const retreatOutsideHex = catalogEntries.some(row => !['hexagram','trait','persistent','state','bond'].includes(row.category)
+  && (hasAxis(row,'escape') || hasAxis(row,'retreat')));
+const retreatHexagrams = new Set(catalogEntries.filter(row => row.category==='hexagram'
+  && (hasAxis(row,'escape') || hasAxis(row,'retreat'))).map(row => row.id));
+export function readTravelEffect(entity, world) {
+  if (modifiesTravel || effectsDiagnosticsActive()) {
+    return readEffects(entity,{day:world.day,world},'movement').travel;
+  }
+  if (workMetricsEnabled(world)) countRead(world,entity,'movement');
+  return EFFECT_DEFAULTS.travel;
+}
+
 /** The additive axes consumed by the current Life retreat decision. */
 export function readRetreatEffects(entity,context={}) {
   if(effectsDiagnosticsActive()) {
@@ -114,7 +133,12 @@ export function readRetreatEffects(entity,context={}) {
   if(measuring)countRead(world,entity,'retreat');
   const out={retreat:EFFECT_DEFAULTS.retreat,escape:EFFECT_DEFAULTS.escape};
   if(!entity?.wanxiang)return out;
-  const day=context.day??world?.day??0,entries=activeEntries(entity.wanxiang,day);
+  const day=context.day??world?.day??0;
+  if (!measuring && !retreatOutsideHex && !retreatHexagrams.has(entity.wanxiang.hexagram?.id)) {
+    out.retreat = experienceRetreat(entity, day);
+    return out;
+  }
+  const entries=activeEntries(entity.wanxiang,day);
   if(measuring) {
     countWorkMetric(world,'effects.alloc.result');
     countWorkMetric(world,'effects.alloc.entryArrays',3);
@@ -138,7 +162,7 @@ export function readRetreatEffects(entity,context={}) {
   return out;
 }
 
-/** The two axes consumed by Life.findEnemy. Only catalog projections are cached. */
+/** Legacy perception projection for profile readers. Personal feuds use a fixed radius. */
 export function readPerception(entity, context = {}) {
   // Existing diagnostic subscribers receive the complete effect map.
   if (observer || metrics) {

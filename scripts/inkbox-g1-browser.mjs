@@ -136,26 +136,31 @@ try {
     await clickControl('#inkG1OpenCandidate');
     return { ...setup, options, actual };
   });
-  await check('Visible edict/watch buttons modify the current World and mark unsaved state', async () => {
+  await check('Watch and legacy edict fixtures mark unsaved state while the formal book stays read-only', async () => {
     await page(`window.inkbox.qol.markPersisted();return true;`);
     await clickControl('[data-g1-action="watch"]');
     await clickControl('[data-g1-action="expand"]');
-    await clickBookControl('改命');
-    for (const id of ['cultivation', 'fortune', 'mind']) await clickControl('[data-g1-action="edict"][data-edict-id="' + id + '"]');
     const actual = await page(`const k=window.inkbox,e=window.__g1Entity,
       {expToNext}=await import('./src/inkbox/core/cultivation.js'),
       {buildCharacterViewModel}=await import('./src/inkbox/g1/characterRuntime.js');
-      window.__g1OldButton=document.querySelector('[data-g1-action="edict"][data-edict-id="mind"]');
-      return {exp:e.exp,required:expToNext(e.level),fortune:e.fortune,mind:e.mind,
+      const book = document.querySelector('.g1-mingpu:not([hidden])');
+      const retiredControls = [...book.querySelectorAll('button')].filter(button =>
+        button.dataset.g1Action === 'edict' || /改命|草稿/.test(button.textContent)).length;
+      window.__g1OldToken=k.g1.location().token;
+      for (const edictId of ['cultivation', 'fortune', 'mind']) {
+        const result=k.g1.dispatch({type:'edict',targetKey:'mortal:'+e.id,edictId});
+        if(!result.ok)throw Error(result.reason);
+      }
+      return {retiredControls,exp:e.exp,required:expToNext(e.level),fortune:e.fortune,mind:e.mind,
         watched:k.world.watch.some(w=>w.key==='mortal:'+e.id),dirty:k.qol.isDirty(),
         ledger:k.world.chronicle.filter(r=>r.kind==='intervention').slice(-3),
         model:buildCharacterViewModel(k.world,'mortal:'+e.id)};`);
-    assert.equal(actual.exp, actual.required * .25);
+    assert.equal(actual.retiredControls, 0); assert.equal(actual.exp, actual.required * .25);
     assert.equal(actual.fortune, 68); assert.equal(actual.mind, 68);
     assert(actual.watched && actual.dirty); assert.equal(actual.ledger.length, 3);
     assert(actual.ledger.every(row => row.text.includes('天道敕令')));
     assert.equal(actual.model.cultivation.exp, actual.exp);
-    await screenshot('canvas-edicts');
+    await screenshot('canvas-biography');
     return { exp:actual.exp, required:actual.required, fortune:actual.fortune, mind:actual.mind,
       watched:actual.watched, dirty:actual.dirty, ledger:actual.ledger };
   });
@@ -163,7 +168,7 @@ try {
     const initial=await page(`const k=window.inkbox;
       return {tabs:[...document.querySelectorAll('#inkPersonDetail [role="tab"]')].map(el=>el.textContent),
         cardCount:document.querySelectorAll('#inkPersonDetail .g1-character').length};`);
-    assert.deepEqual(initial.tabs,['生平','档案','修持','因缘','改命']);assert.equal(initial.cardCount,1);
+    assert.deepEqual(initial.tabs,['生平','档案','修持','因缘']);assert.equal(initial.cardCount,1);
     await clickBookControl('修持');
     const cultivation=await page(`const k=window.inkbox,{buildCharacterViewModel}=await import('./src/inkbox/g1/characterRuntime.js');
       return {text:document.querySelector('#inkPersonDetail [role="tabpanel"]:not([hidden])').textContent,
@@ -188,7 +193,7 @@ try {
     return { ...initial,cultivation,historyCoverage:true,relationsOpened:true,
       exportFilename:exports[0].filename,exportBytes:exports[0].text.length };
   });
-  await check('Product save/load restores real edits and rejects the pre-load DOM action', async () => {
+  await check('Product save/load restores compatible edits and rejects the pre-load selection', async () => {
     await page(`window.__g1BeforeLoad=window.inkbox.world;return true;`);
     await clickControl('#inkBtnSave');
     assert(await browser.waitFor('return !window.inkbox.qol.isDirty()', { timeoutMs: 15000 }));
@@ -196,11 +201,12 @@ try {
     assert(await browser.waitFor('return window.inkbox.world!==window.__g1BeforeLoad', { timeoutMs: 15000 }));
     const result = await page(`const k=window.inkbox,w=k.world,io=await import('./src/inkbox/io/save.js'),
       key='mortal:'+window.__g1Entity.id,e=w.entities.find(e=>e.id===window.__g1Entity.id),
-      before=JSON.stringify(io.serializeWorld(w));window.__g1OldButton.click();
+      before=JSON.stringify(io.serializeWorld(w));
+      const stale=k.g1.dispatch({type:'edict',targetKey:key,edictId:'mind'},window.__g1OldToken);
       const unchanged=before===JSON.stringify(io.serializeWorld(w)),cleared=k.g1.current()===null;
-      const opened=k.g1.open(key).ok;return {unchanged,cleared,opened,exp:e.exp,fortune:e.fortune,mind:e.mind,
+      const opened=k.g1.open(key).ok;return {stale:!stale.ok,unchanged,cleared,opened,exp:e.exp,fortune:e.fortune,mind:e.mind,
         watched:w.watch.some(row=>row.key===key)};`);
-    assert(result.unchanged && result.cleared && result.opened && result.watched);
+    assert(result.stale && result.unchanged && result.cleared && result.opened && result.watched);
     assert.equal(result.fortune, 68); assert.equal(result.mind, 68);
     return result;
   });
@@ -356,6 +362,35 @@ try {
     await clickControl('#r1CanvasView button[title^="进入立体沙盘"]');
     assert(await browser.waitFor(`return window.inkbox.render3d.active&&window.inkbox.g1.current().identity.key===window.__g1ToggleKey;`));
     return {...result,actualFileInput:true,rendererToggles:2};
+  });
+  await check('The person eye plots a one-sided grudge and the contact radius', async () => {
+    await page(`const k=window.inkbox;k.setSpeed(0);const a=k.world.entities.find(e=>e.id===k.g1.current().identity.id);
+      const b=k.world.entities.find(e=>e!==a&&e.hp>0&&['human','cultivator'].includes(e.sp));
+      b.x=a.x+(a.x+5<k.world.w?5:-5);b.y=a.y;
+      a.relations=new Map();b.relations=new Map([[a.id,{type:'enmity',score:-60,since:0}]]);
+      k.dirty=true;return true;`);
+    await clickControl('[data-eye-anchor]');
+    assert(await browser.waitFor(`return document.querySelector('#inkEyeMode').value==='bonds' &&
+      /9格/.test(document.querySelector('#inkEyeLegend').textContent) && !document.querySelector('#inkEyeLayer').hidden;`));
+    await clickControl('#inkEyeBonds > summary');
+    assert(await browser.waitFor(`return document.querySelector('#inkEyeBonds').innerText.includes('圈内');`));
+    await sleep(650);
+    await screenshot('3d-feud-eye');
+    const rendered = async () => page(`const layer=document.querySelector('#inkEyeLayer');
+      if(layer.hidden)return 0;
+      const {data}=layer.getContext('2d').getImageData(0,0,layer.width,layer.height);
+      let marks=0;
+      for(let i=0;i<data.length;i+=4) if(data[i+3]>64&&data[i]>data[i+1]*1.7)marks++;
+      return marks;`);
+    const threePixels=await rendered();
+    assert(threePixels>100,'visible vermilion ring and link on Three');
+    await clickControl('#inkRender3DTools [data-action="toggle"]');
+    assert(await browser.waitFor('return !window.inkbox.render3d.active;'));
+    await sleep(650);
+    const canvasPixels=await rendered();
+    assert(canvasPixels>100,'visible vermilion ring and link on Canvas');
+    await screenshot('canvas-feud-eye');
+    return {range:9,incoming:true,threePixels,canvasPixels};
   });
   report.runtimeErrors = browser.errors();
   report.consoleErrors = browser.cdp.events.filter(e => e.method === 'Runtime.consoleAPICalled'
